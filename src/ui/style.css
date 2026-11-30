@@ -4,14 +4,14 @@ main{padding-bottom:calc(126px + env(safe-area-inset-bottom))}
 .icon{width:20px;height:20px;flex-shrink:0;vertical-align:middle}
 button{display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background .18s,border-color .18s,box-shadow .18s,transform .18s;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 button:active{transform:scale(.96)}
-nav{bottom:max(4px, calc(env(safe-area-inset-bottom) - 12px));left:12px;right:12px;width:calc(100% - 24px);max-width:640px;margin:auto;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:7px;border:1px solid #ffffff30;border-radius:36px;background:#202321f5;box-shadow:0 14px 40px #0006,inset 0 1px 0 #ffffff25;isolation:isolate}
+nav{bottom:max(4px, calc(env(safe-area-inset-bottom) - 12px));left:12px;right:12px;width:calc(100% - 24px);max-width:640px;margin:auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:7px;border:1px solid #ffffff30;border-radius:36px;background:#202321f5;box-shadow:0 14px 40px #0006,inset 0 1px 0 #ffffff25;isolation:isolate}
 @supports ((backdrop-filter:blur(24px)) or (-webkit-backdrop-filter:blur(24px))){nav{background:linear-gradient(135deg,#545b5655,#191d1bb8);backdrop-filter:blur(26px) saturate(165%);-webkit-backdrop-filter:blur(26px) saturate(165%)}}
 nav button{position:relative;flex-direction:column;gap:4px;max-width:none;min-height:60px;min-width:0;padding:7px 0;border-radius:28px;font-size:10px;letter-spacing:-.15px;color:#becbc5;background:transparent;z-index:1}
 nav button .icon{width:23px;height:23px;transition:transform .25s}
 nav button span{display:block;font-size:inherit;margin:0;white-space:nowrap}
 nav button.active{background:transparent;color:#b8f7d6}
 nav button.active .icon{transform:translateY(-1px)}
-.nav-indicator{position:absolute;left:7px;top:7px;bottom:7px;width:calc((100% - 14px)/6);border-radius:28px;background:linear-gradient(140deg,#c5f7dc26,#c5f7dc10);border:1px solid #edfff126;box-shadow:inset 0 1px 0 #fff2,0 3px 10px #0002;transform:translateX(calc(var(--tab)*100%));transition:transform .32s cubic-bezier(.2,.8,.2,1);pointer-events:none}
+.nav-indicator{position:absolute;left:7px;top:7px;bottom:7px;width:calc((100% - 14px)/4);border-radius:28px;background:linear-gradient(140deg,#c5f7dc26,#c5f7dc10);border:1px solid #edfff126;box-shadow:inset 0 1px 0 #fff2,0 3px 10px #0002;transform:translateX(calc(var(--tab)*100%));transition:transform .32s cubic-bezier(.2,.8,.2,1);pointer-events:none}
 .sync-actions{gap:14px;margin:20px 0;align-items:stretch}
 .sync-actions button{flex:1 1 180px;min-height:50px}
 .actions{gap:10px}
@@ -46,3 +46,55 @@ body{overflow-x:hidden}
 nav button{transition:color .3s ease,background .2s ease;transform:none!important}
 nav button .icon{transition:color .3s ease;transform:none!important}
 @media(prefers-reduced-motion:reduce){.nav-indicator{transition:none}}
+
+.expense-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.25rem;
+  align-items: center;
+  gap: .75rem;
+  height: 9.75rem;
+}
+.expense-info strong, .expense-info small {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.expense-controls { text-align: right; font-variant-numeric: tabular-nums; }
+.expense-controls > strong { display: block; white-space: nowrap; }
+.expense-actions { display: grid; gap: .35rem; margin-top: .4rem; }
+.expense-actions button { width: 100%; height: 2.75rem; }
+@property --section { syntax: '<number>'; inherits: true; initial-value: 0; }
+.section-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: relative;
+  isolation: isolate;
+  padding: 3px;
+  margin-bottom: 16px;
+  background: #171a18;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+}
+.section-picker::before {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: calc(50% - 3px);
+  transform: translateX(calc(var(--section) * 100%));
+  background: linear-gradient(150deg, #34433b, #242b27);
+  border-radius: inherit;
+  box-shadow: inset 0 1px 0 #ffffff20;
+  pointer-events: none;
+}
+.section-picker button { position: relative; border: 0; border-radius: inherit; background: transparent; color: var(--muted); }
+.section-picker button[aria-pressed=true] { color: #c4f7d7; }
+@media (hover:hover) { .section-picker button:hover { background: #ffffff0a; color: white; } }
+
+.savings-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}

@@ -18,7 +18,7 @@ export const money=n=>new Intl.NumberFormat('pt-BR',{style:'currency',currency:'
 export const b64=bytes=>btoa(Array.from(new Uint8Array(bytes),n=>String.fromCharCode(n)).join(''));
 export const un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const enc=new TextEncoder(),dec=new TextDecoder();
-export function deposits(rows){return Object.entries(rows).flatMap(([id,r])=>{const p=id.split(':'),cents=value(r,'budget');if(p.length!==4||p[0]!=='savings.v1'||!Number.isSafeInteger(cents)||cents<=0)return [];try{return [{id,box:dec.decode(un64(p[3])),day:Number(p[2]),cents}]}catch{return []}}).sort((a,b)=>b.day-a.day);}
+export function deposits(rows){return Object.entries(rows).flatMap(([id,r])=>{const p=id.split(':'),cents=value(r,'budget');if(p.length!==4||p[0]!=='savings.v1'||!Number.isSafeInteger(cents)||cents===0)return [];try{return [{id,box:dec.decode(un64(p[3])),day:Number(p[2]),cents}]}catch{return []}}).sort((a,b)=>b.day-a.day);}
 export const depositKey=(box,d)=>`savings.v1:${uuid()}:${stamp(d)}:${b64(enc.encode(box.normalize('NFC')))}`;
 export function merge(a,b){const out=Object.assign(Object.create(null),a);for(const [id,e] of Object.entries(b)){const old=out[id];if(!old||e.clock>old.clock||(e.clock===old.clock&&e.device>old.device))out[id]=e;}return out;}
 export function validate(rows){if(!rows||typeof rows!=='object'||Array.isArray(rows))throw Error('Formato de dados inválido');for(const e of Object.values(rows)){if(!e||!Number.isSafeInteger(e.clock)||typeof e.device!=='string'||!e.value||typeof e.value!=='object')throw Error('Registro inválido');}return rows;}
@@ -53,5 +53,23 @@ export function renameBox(rows, oldName, requestedName, device) {
     next[item.id] = {clock: ++clock, device, value: content('deleted')};
     next[id] = {clock: ++clock, device, value: content('budget', item.cents)};
   }
+  return next;
+}
+
+
+export function balanceAfterMovement(balance, cents, withdraw) {
+  if (!Number.isSafeInteger(cents) || cents <= 0) throw Error('Informe um valor maior que zero.');
+  if (withdraw && cents > balance) throw Error('O valor supera o saldo disponível.');
+  const result = balance + (withdraw ? -cents : cents);
+  if (!Number.isSafeInteger(result)) throw Error('Valor fora do limite.');
+  return result;
+}
+
+export function deleteBox(rows, name, device) {
+  const items = deposits(rows).filter(item => item.box === name);
+  if (!items.length) throw Error('Esta caixinha não existe mais.');
+  const clock = Math.max(0, ...Object.values(rows).map(entry => entry.clock)) + 1;
+  const next = {...rows};
+  for (const item of items) next[item.id] = {clock, device, value: content('deleted')};
   return next;
 }

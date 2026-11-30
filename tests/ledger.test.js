@@ -49,3 +49,23 @@ test('renomear preserva saldo e histórico e a sincronização não ressuscita o
  const withOther={...next,[L.depositKey('Reserva',L.date(202611))]:{clock:9,device:'mac',value:L.content('budget',200)}};
  assert.throws(()=>L.renameBox(withOther,'Férias 🏖','reserva','phone'),/Já existe/);
 });
+
+test('caixinha preserva retirada e saldo zero ao renomear e exclui todo o histórico', () => {
+  const movement = (day, cents) => [L.depositKey('Viagem', L.date(202611, day)),
+    {clock:day, device:'mac', value:L.content('budget', cents)}];
+  const rows = Object.fromEntries([movement(1, 1200), movement(2, -1200)]);
+  const renamed = L.renameBox(rows, 'Viagem', 'Férias', 'phone');
+  const items = L.deposits(renamed);
+  assert.deepEqual(items.map(item => item.cents), [-1200, 1200]);
+  assert.ok(items.every(item => item.box === 'Férias'));
+  assert.equal(L.sum(items), 0);
+  const deleted = L.deleteBox(renamed, 'Férias', 'phone');
+  assert.deepEqual(L.deposits(L.merge(rows, deleted)), []);
+});
+
+test('movimentações em centavos validam saldo e valor da retirada', () => {
+  assert.equal(L.balanceAfterMovement(1200, 25, false), 1225);
+  assert.equal(L.balanceAfterMovement(1200, 1200, true), 0);
+  assert.throws(() => L.balanceAfterMovement(1200, 1201, true), /saldo/);
+  assert.throws(() => L.balanceAfterMovement(1200, 0, false), /zero/);
+});
