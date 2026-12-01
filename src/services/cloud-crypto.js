@@ -27,7 +27,7 @@ async function aes(bytes) {
   return crypto.subtle.importKey('raw', bytes, 'AES-GCM', false, ['encrypt', 'decrypt']);
 }
 
-async function vaultKeys(master) {
+export async function vaultKeys(master) {
   const salt = utf8.encode('jphinance.keys.v1');
   const [encryption, identifier] = await Promise.all([
     derive(master, salt, 'record-encryption'),

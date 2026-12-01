@@ -1,8 +1,8 @@
 import { CloudAPI, cloudSession } from '../services/cloud-api.js';
 import { cloudConfig } from '../services/cloud-config.js';
-import { cloudRecordID, newCloudVault, unlockCloudVault } from '../services/cloud-crypto.js';
+import { cloudRecordID, vaultKeys } from '../services/cloud-crypto.js';
 import { openCloudStore } from '../services/cloud-store.js';
-import { CloudSync, emptyCloudState } from '../services/cloud-sync.js';
+import { CloudSync, cloudRows, emptyCloudState } from '../services/cloud-sync.js';
 import {bindMoneyFields, displayCents, readCents as cents} from './money-input.js';
 import * as L from '../domain/ledger.js';
 import {loadState,saveLedger,savePair} from "../services/storage.js";
@@ -467,13 +467,7 @@ function accountCard() {
   const actions = controls => '<div class="actions">' + controls.join('') + '</div>';
   if (cloudLoading) return card('Conta', '<p>Abrindo dados deste aparelho…</p>');
   if (!cloudStore) return card('Conta', message);
-  if (cloudDraft) {
-    const setup = cloudDraft.envelope.status === 'setup_required';
-    return card('Conta', '<p>' + esc(cloudDraft.session.email) + '</p>' + actions([
-      button(setup ? 'Criar cofre' : 'Desbloquear cofre', setup ? 'accountCreate' : 'accountUnlock', '', 'primary'),
-      button('Cancelar entrada', 'accountCancel')
-    ]) + message);
-  }
+  if (cloudDraft) return card('Conta', '<p>Abrindo sua conta…</p>');
   if (cloud) {
     const conflicts = cloud.state.queue.filter(item => item.conflict);
     const list = conflicts.map(op => {
@@ -508,7 +502,7 @@ async function restoreAccount() {
   try {
     cloudStore = await openCloudStore(cloudAPI.origin);
     const profile = await cloudStore.active();
-    if (profile?.session && profile.keys) useAccount(profile);
+    if (profile?.session && profile.keys && profile.keyTag) useAccount(profile);
   } catch {
     cloudMessage = 'Não foi possível abrir os dados da conta.';
   } finally {
@@ -552,18 +546,63 @@ function useAccount(profile) {
 async function openAccount(session) {
   if (cloud && cloud.user !== session.user) throw Error('Saia da conta atual antes de entrar em outra.');
   const profile = await cloudStore.profile(session.user);
-  if (profile?.keys) {
+  if (profile?.keys && profile.keyTag) {
     await cloud?.running?.catch(() => {});
     useAccount(await cloudStore.update(session.user, current => ({...current, session}), true));
     render();
     sync();
     return;
   }
-  const envelope = await cloudAPI.vault(session.access);
-  if (!['ready','setup_required'].includes(envelope?.status)) throw Error('Não foi possível abrir o cofre.');
-  cloudDraft = {session, envelope};
-  proposedVault = null;
+  const proposed = crypto.getRandomValues(new Uint8Array(32));
+  const answer = await cloudAPI.accountKey(session.access, L.b64(proposed));
+  const master = L.un64(answer?.key);
+  if (master.length !== 32) throw Error('Não foi possível abrir os dados da conta.');
+  const keys = await vaultKeys(master);
+  const next = await cloudStore.update(session.user, old => ({
+    user: session.user, session, keys, keyTag: answer.key,
+    state: old?.keyTag === answer.key ? old.state : emptyCloudState(),
+    legacy: old?.keyTag ? old.legacy : old?.keys ? {keys: old.keys, state: old.state} : null
+  }), true);
+  useAccount(next);
+  if (next.legacy?.state) {
+    const legacyRows = cloudRows(next.legacy.state);
+    if (Object.keys(legacyRows).length) await cloud.replaceRows({}, legacyRows);
+    await cloud.update(profile => { profile.legacy = null; });
+  }
   render();
+  sync();
+}
+
+async function startMfa(session) {
+  const factors = await cloudAPI.factors(session.access);
+  let factor = factors.find(item => item.factor_type === 'totp' && item.status === 'verified');
+  let setup = null;
+  if (!factor) {
+    setup = await cloudAPI.enrollTotp(session.access);
+    factor = setup;
+  }
+  if (!factor?.id) throw Error('Não foi possível preparar o Authenticator.');
+  $('form-title').textContent = setup ? 'Configurar Authenticator' : 'Código do Authenticator';
+  $('fields').innerHTML = (setup
+    ? '<p>Escaneie o QR code no aplicativo Authenticator. Se preferir, digite a chave abaixo.</p>' +
+      '<img class="totp-qr" alt="QR code do Authenticator" src="data:image/svg+xml;charset=utf-8,' +
+      encodeURIComponent(setup.totp.qr_code) + '">' +
+      '<p class="totp-secret">Chave: <strong>' + esc(setup.totp.secret) + '</strong></p>'
+    : '<p>Digite o código de 6 dígitos exibido no seu Authenticator.</p>') +
+    field('code', 'Código de 6 dígitos', 'text', '',
+      'required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"');
+  $('form').querySelector('[type=submit]').textContent = setup ? 'Ativar e entrar' : 'Entrar';
+  $('form').querySelector('[type=submit]').disabled = false;
+  $('error').textContent = '';
+  handler = async form => {
+    const challenge = await cloudAPI.challengeTotp(session.access, factor.id);
+    const verified = await cloudAPI.verifyTotp(session.access, factor.id,
+      challenge.id, form.get('code').trim());
+    await openAccount(cloudSession({
+      user: {id: session.user, email: session.email}, ...verified
+    }));
+  };
+  return false;
 }
 
 async function enableVault(keys) {
@@ -670,7 +709,7 @@ async function accountAction(action, id) {
   if (!cloudStore || $('editor').open) return;
   if (action === 'accountLogin') {
     accountModal('Entrar na conta', accountEmail() + accountPassword(), async form => {
-      await openAccount(cloudSession(await cloudAPI.signIn(form.get('email').trim(), form.get('password'))));
+      return startMfa(cloudSession(await cloudAPI.signIn(form.get('email').trim(), form.get('password'))));
     }, 'Entrar');
     const forgot = document.createElement('button');
     forgot.type = 'button';
@@ -690,34 +729,10 @@ async function accountAction(action, id) {
     }, 'Criar conta');
   } else if (action === 'accountConfirm') {
     accountModal('Confirmar e-mail', accountEmail() + accountCode(), async form => {
-      await openAccount(cloudSession(await cloudAPI.confirm(form.get('email').trim(), form.get('code').trim())));
+      return startMfa(cloudSession(await cloudAPI.confirm(form.get('email').trim(), form.get('code').trim())));
     }, 'Confirmar');
   } else if (action === 'accountRecover') {
     recoveryModal();
-  } else if (action === 'accountCreate' && cloudDraft) {
-    const draft = cloudDraft;
-    proposedVault ??= newCloudVault(draft.session.user);
-    let proposal;
-    try { proposal = await proposedVault; }
-    catch (error) { proposedVault = null; throw error; }
-    if (cloudDraft !== draft || $('editor').open) return;
-    accountModal('Código de recuperação', '<p>Guarde este código. Ele abre seus dados em um aparelho novo.</p><p><code>' +
-      esc(proposal.code) + '</code></p>', async () => {
-      const answer = await cloudAPI.vault(cloudDraft.session.access, proposal.request);
-      if (answer.status !== 'ready') throw Error('Não foi possível criar o cofre.');
-      if (answer.wrapped_key !== proposal.request.p_wrapped_key || answer.salt !== proposal.request.p_salt ||
-          answer.nonce !== proposal.request.p_nonce) {
-        cloudDraft.envelope = answer;
-        proposedVault = null;
-        cloudMessage = 'Outro aparelho criou o cofre. Use o código dele para desbloquear.';
-        render();
-        return true;
-      }
-      await enableVault(proposal.keys);
-    }, 'Guardei o código');
-  } else if (action === 'accountUnlock' && cloudDraft) {
-    accountModal('Desbloquear cofre', field('code', 'Código de recuperação do cofre', 'password', '', 'required autocomplete="off"'),
-      async form => enableVault(await unlockCloudVault(cloudDraft.session.user, cloudDraft.envelope, form.get('code'))), 'Desbloquear');
   } else if (action === 'accountCancel') {
     cloudDraft = null;
     proposedVault = null;

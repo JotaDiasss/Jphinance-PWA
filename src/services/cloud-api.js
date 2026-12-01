@@ -71,6 +71,14 @@ export class CloudAPI {
     return this.send('/auth/v1/user', { password }, proof.access_token, 'PUT');
   }
   signOut(token) { return this.send('/auth/v1/logout?scope=local', undefined, token); }
+  factors(token) { return this.user(token).then(user => user.factors ?? []); }
+  enrollTotp(token) { return this.send('/auth/v1/factors', {factor_type: 'totp', friendly_name: 'Jphinance'}, token); }
+  challengeTotp(token, factor) { return this.send('/auth/v1/factors/' + encodeURIComponent(factor) + '/challenge', {}, token); }
+  verifyTotp(token, factor, challenge, code) {
+    return this.send('/auth/v1/factors/' + encodeURIComponent(factor) + '/verify',
+      {challenge_id: challenge, code}, token);
+  }
+  accountKey(token, master) { return this.send('/rest/v1/rpc/jphinance_account_key', {p_master: master}, token); }
   vault(token, envelope = {}) { return this.send('/rest/v1/rpc/jphinance_vault', envelope, token); }
   pull(token, cursor) { return this.send('/rest/v1/rpc/jphinance_pull', { p_after_cursor: cursor }, token); }
   push(token, operation) { return this.send('/rest/v1/rpc/jphinance_push', operation, token); }

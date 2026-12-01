@@ -23,6 +23,27 @@ test('requisição padrão chama fetch com contexto de Window', async () => {
   }
 });
 
+test('Authenticator exige desafio e código antes de obter a sessão de segundo fator', async () => {
+  const calls = [];
+  const api = new CloudAPI({url: 'https://pilot.supabase.co', key: 'sb_publishable_test'}, async (url, options) => {
+    calls.push({path: new URL(url).pathname, token: options.headers.Authorization, body: options.body && JSON.parse(options.body)});
+    if (url.endsWith('/auth/v1/user')) return Response.json({factors: [{id: 'factor', factor_type: 'totp', status: 'verified'}]});
+    if (url.endsWith('/challenge')) return Response.json({id: 'challenge'});
+    if (url.endsWith('/verify')) return Response.json({access_token: 'aal2', refresh_token: 'refresh', expires_in: 3600});
+    throw Error('Unexpected request');
+  });
+  assert.equal((await api.factors('aal1'))[0].id, 'factor');
+  const challenge = await api.challengeTotp('aal1', 'factor');
+  const session = await api.verifyTotp('aal1', 'factor', challenge.id, '123456');
+  assert.equal(session.access_token, 'aal2');
+  assert.deepEqual(calls.map(call => [call.path, call.token]), [
+    ['/auth/v1/user', 'Bearer aal1'],
+    ['/auth/v1/factors/factor/challenge', 'Bearer aal1'],
+    ['/auth/v1/factors/factor/verify', 'Bearer aal1']
+  ]);
+  assert.deepEqual(calls[2].body, {challenge_id: 'challenge', code: '123456'});
+});
+
 test('código de recuperação e envelopes vinculam os registros à conta e à operação', async () => {
   const vault = await newCloudVault(account);
   const envelope = {
