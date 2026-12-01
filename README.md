@@ -32,3 +32,7 @@ Os registros e a chave ficam no armazenamento local do navegador; a chave não d
 - `.github/workflows/pages.yml`: publicação automática no GitHub Pages.
 
 Não há dados financeiros pessoais nem chave privada incluídos neste projeto.
+
+## Banco compartilhado
+
+As migrações do Supabase e o contrato de sincronização para o Mac e o PWA estão em [supabase/](supabase/README.md).

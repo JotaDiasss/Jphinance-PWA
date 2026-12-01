@@ -1,3 +1,8 @@
+import { CloudAPI, cloudSession } from '../services/cloud-api.js';
+import { cloudConfig } from '../services/cloud-config.js';
+import { cloudRecordID, newCloudVault, unlockCloudVault } from '../services/cloud-crypto.js';
+import { openCloudStore } from '../services/cloud-store.js';
+import { CloudSync, emptyCloudState } from '../services/cloud-sync.js';
 import {bindMoneyFields, displayCents, readCents as cents} from './money-input.js';
 import * as L from '../domain/ledger.js';
 import {loadState,saveLedger,savePair} from "../services/storage.js";
@@ -9,9 +14,85 @@ let rows={},pair=null,blocked=false,device,active='home',selected=current(),day=
 try{({rows,pair,device}=loadState())}catch{blocked=true;$('status').textContent='Erro ao abrir dados locais';}
 let backupMessage = "";
 const status=s=>$('status').textContent=s;
-function persist(next){if(blocked)throw Error('Dados locais bloqueados.');saveLedger(next);rows=next;}
-function set(id,v){persist({...rows,[id]:{clock:Math.max(0,...Object.values(rows).map(e=>e.clock))+1,device,value:v}});render();sync();}
-async function sync(){if(!pair||blocked||pairing)return;if(busy){pending=true;return}busy=true;status('Sincronizando…');try{const {token,key}=await C.syncKeys(pair.secret);let tries=0;do{pending=false;const remote=await C.request(pair.origin,{token,op:'get'});if(!Number.isSafeInteger(remote.rev))throw Error('Revisão inválida');const other=await C.open(remote.blob,key);const combined=pair.keepLocal?L.mergeOnRelink(rows,other,device):L.merge(rows,other);persist(combined);render();if(Object.keys(combined).length!==Object.keys(other).length||Object.keys(combined).some(k=>combined[k].clock!==other[k]?.clock||combined[k].device!==other[k]?.device)){const packet=await C.seal(combined,key);const reply=await C.request(pair.origin,{token,op:'put',rev:remote.rev,blob:packet});if(reply.conflict)pending=true;else if(reply.rev!==remote.rev+1)throw Error('Revisão inválida')}if(pair.keepLocal&&!pending){const {keepLocal,...verified}=pair;savePair(verified);pair=verified}}while(pending&&++tries<5);status(pending?'Sincronização pendente':'Sincronizado');}catch{status('Salvo localmente · sync pendente')}finally{busy=false}}
+const cloudAPI = cloudConfig && !location.hostname.endsWith('.github.io') ? new CloudAPI(cloudConfig) : null;
+let cloudLoading = !!cloudAPI;
+let cloudStore, cloud, cloudDraft, proposedVault;
+let cloudMessage = '';
+let submittingAccount = false;
+
+async function persist(next, goalDelta) {
+  if (cloudLoading) throw Error('Aguarde a abertura da conta.');
+  if (cloud) {
+    await cloud.replaceRows(rows, next, goalDelta);
+    return;
+  }
+  if (blocked) throw Error('Dados locais bloqueados.');
+  saveLedger(next);
+  rows = next;
+}
+
+async function set(id, value, goalDelta) {
+  const clock = Object.values(rows).reduce((highest, entry) => Math.max(highest, entry.clock), 0);
+  await persist({...rows, [id]: {clock: clock + 1, device, value}}, goalDelta);
+  render();
+  sync();
+}
+
+async function sync() {
+  if (cloudLoading) return;
+  if (cloud) {
+    const current = cloud;
+    if (current.running) return;
+    status('Sincronizando…');
+    try {
+      await current.synchronize();
+      if (cloud !== current) return;
+      const conflicts = current.state.queue.filter(op => op.conflict).length;
+      status(conflicts ? 'Alterações para revisar' : current.state.queue.length ? 'Sincronização pendente' : 'Sincronizado');
+    } catch (error) {
+      if (cloud === current) status(error.message === 'Entre novamente na sua conta.'
+        ? error.message : 'Salvo no aparelho · sincronização pendente');
+    }
+    return;
+  }
+  if (!pair || blocked || pairing) return;
+  if (busy) { pending = true; return; }
+  busy = true;
+  status('Sincronizando…');
+  try {
+    const {token,key} = await C.syncKeys(pair.secret);
+    let tries = 0;
+    do {
+      pending = false;
+      const remote = await C.request(pair.origin, {token, op:'get'});
+      if (!Number.isSafeInteger(remote.rev)) throw Error('Revisão inválida');
+      const other = await C.open(remote.blob,key);
+      if (cloud) return;
+      const combined = pair.keepLocal ? L.mergeOnRelink(rows,other,device) : L.merge(rows,other);
+      saveLedger(combined);
+      rows = combined;
+      render();
+      if (Object.keys(combined).length !== Object.keys(other).length ||
+          Object.keys(combined).some(id => combined[id].clock !== other[id]?.clock || combined[id].device !== other[id]?.device)) {
+        const packet = await C.seal(combined,key);
+        if (cloud) return;
+        const reply = await C.request(pair.origin,{token,op:'put',rev:remote.rev,blob:packet});
+        if (reply.conflict) pending = true;
+        else if (reply.rev !== remote.rev+1) throw Error('Revisão inválida');
+      }
+      if (pair.keepLocal && !pending && !cloud) {
+        const {keepLocal,...verified} = pair;
+        savePair(verified);
+        pair = verified;
+      }
+    } while (!cloud && pending && ++tries < 5);
+    if (!cloud) status(pending ? 'Sincronização pendente' : 'Sincronizado');
+  } catch {
+    if (!cloud) status('Salvo localmente · sync pendente');
+  } finally {
+    busy = false;
+  }
+}
 const paths={home:'M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z',agenda:'M8 2v4m8-4v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z',monthly:'M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m0 5v-5h-5',goal:'M21 12a9 9 0 1 1-9-9m5 9a5 5 0 1 1-5-5m0 5 9-9m-5 0h5v5',savings:'m3 7 9-4 9 4-9 4Zm0 0v10l9 4 9-4V7M12 11v10',settings:'M4 6h16M4 12h16M4 18h16M8 4v4m8 2v4m-6 2v4',plus:'M12 5v14M5 12h14',minus:'M5 12h14',edit:'m16 3 5 5-12 12-6 1 1-6Zm-2 2 5 5',delete:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',left:'m14 6-6 6 6 6',right:'m10 6 6 6-6 6',sync:'M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m0 5v-5h-5',pair:'m10 13 4-4m-6 6-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m0 2 2-2a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0',budget:'M3 7h18v13H3V5a2 2 0 0 1 2-2h13v4m3 5h-6v4h6'};
 const icon=name=>`<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]||paths.plus}"/></svg>`;
 const pages = [['home', 'Resumo'], ['agenda', 'Gastos'], ['savings', 'Reservas'], ['settings', 'Ajustes']];
@@ -55,7 +136,7 @@ if(active==='savings'){
   }).join('');
   html=`<h1>Caixinhas</h1>${card('Total guardado',big(L.sum(savings))+button('Nova caixinha','deposit','','primary'),'hero')}${boxes||'<p>Crie sua primeira caixinha.</p>'}`;
 }
-if(active==='settings')html=`<h1>Ajustes</h1>${backupCard()}${card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
+if(active==='settings')html=`<h1>Ajustes</h1>${accountCard()}${backupCard()}${cloud ? '' : card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
 const group = groupOf(active);
 if (sections[group]) {
   const label = pages.find(([id]) => id === group)[1];
@@ -83,7 +164,7 @@ function modal(title,fields,fn,submitLabel='Salvar'){
   editor.showModal();editor.scrollTop=0;
 }
 async function closeEditor(){
-  const editor=$('editor');if(!editor.open||closingEditor)return;
+  const editor=$('editor');if(!editor.open||closingEditor||submittingAccount)return;
   closingEditor=true;
   try{
     if(!reducedMotion())await editor.animate([{transform:'translateY(0)',opacity:1},{transform:'translateY(48px)',opacity:0}],{duration:240,easing:'cubic-bezier(.4,0,1,1)'}).finished;
@@ -185,7 +266,7 @@ function editExpense(id, recurring = false) {
       const rates = (root?.monthlyRates || []).filter(item => item.start !== start);
       next = {...(firstRate ? root : next), monthlyRates: [...rates, rate].sort((a,b) => a.start-b.start)};
     }
-    set(key, L.content('expense', next));
+    return set(key, L.content('expense', next));
   });
 }
 function savingsActions(isGoal, name='') {
@@ -204,7 +285,7 @@ function moveGoalMoney(withdraw) {
       const current=L.value(rows.goal,'goal');
       if(!current) throw Error('Esta meta não existe mais.');
       const saved=L.balanceAfterMovement(current.saved,cents(form.get('amount')),withdraw);
-      set('goal',L.content('goal',{...current,saved}));
+      return set('goal',L.content('goal',{...current,saved}), saved - current.saved);
     });
 }
 
@@ -224,16 +305,17 @@ function moveBoxMoney(id, withdraw) {
     L.balanceAfterMovement(L.sum(items.filter(item=>item.box===name)),amount,withdraw);
     const day=L.parseDate(form.get('date'));
     if(!Number.isFinite(day.getTime())) throw Error('Informe uma data válida.');
-    set(L.depositKey(name,day),L.content('budget',withdraw?-amount:amount));
+    return set(L.depositKey(name,day),L.content('budget',withdraw?-amount:amount));
   });
 }
 
-async function action(a,id){if(a==='group'){changePage(lastSection[id] || id)}else if(a==='page'){changePage(id)}else if(a==='month'){selected=L.shift(selected,Number(id));day=null;render()}else if(a==='day'){day=id?Number(id):null;render()}else if(a==='expense'||a==='recurring')editExpense(id,a==='recurring');else if(a==='budget')modal('Orçamento mensal',moneyField('amount','Orçamento (R$)',L.value(rows.budget,'budget')||0),f=>set('budget',L.content('budget',cents(f.get('amount')))));else if(a==='addGoal'||a==='withdrawGoal')moveGoalMoney(a==='withdrawGoal');else if(a==='goal'||a==='editGoal'){const g=L.value(rows.goal,'goal');modal('Minha meta',field('title','Objetivo','text',g?.title||'','required')+moneyField('target','Valor alvo',g?.target||0)+(g?'':moneyField('saved','Já guardado',0))+field('deadline','Prazo','date',L.iso(g?L.fromSwift(g.deadline):today()),'required')+field('notes','Observações','text',g?.notes||''),f=>{const target=cents(f.get('target'));if(!target||!f.get('title').trim())throw Error('Informe um objetivo e valor.');set('goal',L.content('goal',{title:f.get('title').trim(),target,saved:g?(L.value(rows.goal,'goal')?.saved??g.saved):cents(f.get('saved')),deadline:L.swift(L.parseDate(f.get('deadline'))),notes:f.get('notes')}));});}else if(a==='rename')modal('Renomear caixinha',field('name','Novo nome','text',id,'required maxlength="64"'),f=>{persist(L.renameBox(rows,id,f.get('name'),device));render();sync()});else if(a==='deposit'||a==='withdraw')moveBoxMoney(id,a==='withdraw');else if(a==='deleteBox'){
+async function action(a,id){if(a==='group'){changePage(lastSection[id] || id)}else if(a==='page'){changePage(id)}else if(a==='month'){selected=L.shift(selected,Number(id));day=null;render()}else if(a==='day'){day=id?Number(id):null;render()}else if(a==='expense'||a==='recurring')editExpense(id,a==='recurring');else if(a==='budget')modal('Orçamento mensal',moneyField('amount','Orçamento (R$)',L.value(rows.budget,'budget')||0),f=>set('budget',L.content('budget',cents(f.get('amount')))));else if(a==='addGoal'||a==='withdrawGoal')moveGoalMoney(a==='withdrawGoal');else if(a==='goal'||a==='editGoal'){const g=L.value(rows.goal,'goal');modal('Minha meta',field('title','Objetivo','text',g?.title||'','required')+moneyField('target','Valor alvo',g?.target||0)+(g?'':moneyField('saved','Já guardado',0))+field('deadline','Prazo','date',L.iso(g?L.fromSwift(g.deadline):today()),'required')+field('notes','Observações','text',g?.notes||''),f=>{const target=cents(f.get('target'));if(!target||!f.get('title').trim())throw Error('Informe um objetivo e valor.');return set('goal',L.content('goal',{title:f.get('title').trim(),target,saved:g?(L.value(rows.goal,'goal')?.saved??g.saved):cents(f.get('saved')),deadline:L.swift(L.parseDate(f.get('deadline'))),notes:f.get('notes')}));});}else if(a==='rename')modal('Renomear caixinha',field('name','Novo nome','text',id,'required maxlength="64"'),async f=>{await persist(L.renameBox(rows,id,f.get('name'),device));render();sync()});else if(a==='deposit'||a==='withdraw')moveBoxMoney(id,a==='withdraw');else if(a==='deleteBox'){
   if(!confirm('Excluir a caixinha “'+id+'” e todo o seu histórico?'))return;
-  persist(L.deleteBox(rows,id,device));render();sync();
-}else if(a==='delete'){if(!confirm('Excluir este registro?'))return;const e=L.value(rows[id],'expense');set(id,e?.monthlyRates?.length?L.content('expense',{...e,endsBefore:Math.min(e.endsBefore||Infinity,current())}):L.content('deleted'));}else if(a==='sync')sync();else if(a==='pair')editPair();
+  await persist(L.deleteBox(rows,id,device));render();sync();
+}else if(a==='delete'){if(!confirm('Excluir este registro?'))return;const e=L.value(rows[id],'expense');await set(id,e?.monthlyRates?.length?L.content('expense',{...e,endsBefore:Math.min(e.endsBefore||Infinity,current())}):L.content('deleted'));}else if(a==='sync')sync();else if(a==='pair')editPair();
   else if(a==='exportBackup')editExportBackup();
   else if(a==='importBackup')editImportBackup();
+  else if(a.startsWith('account'))await accountAction(a, id);
 }
 function backupCard() {
   return card('Backup dos dados',
@@ -249,7 +331,7 @@ function editExportBackup() {
     + passwordField + confirmation, prepare, 'Preparar backup');
 
   async function prepare(form) {
-    if (blocked) throw Error('Não foi possível acessar os dados locais.');
+    if (blocked && !cloud) throw Error('Não foi possível acessar os dados locais.');
     const password = form.get('password').normalize('NFC');
     if (Array.from(password).length < minimumBackupPasswordLength) throw Error('Use pelo menos 8 caracteres.');
     if (password !== form.get('confirmation').normalize('NFC')) throw Error('As senhas precisam ser iguais.');
@@ -278,7 +360,7 @@ function editImportBackup() {
   modal('Importar backup', fileField + password, readBackup, 'Ver prévia');
 
   async function readBackup(form) {
-    if (blocked) throw Error('Não foi possível acessar os dados locais.');
+    if (blocked && !cloud) throw Error('Não foi possível acessar os dados locais.');
     const file = form.get('backup');
     if (file.size > maxBackupBytes) throw Error('O backup excede o limite de 32 MB.');
     const backup = await decodeBackup(await file.text(), form.get('password'));
@@ -303,7 +385,7 @@ function previewBackup(backup, plan) {
   submit.disabled = false;
   submit.hidden = !additions.length && !conflicts.length;
   if (submit.hidden) $('cancel').textContent = 'Fechar';
-  handler = form => {
+  handler = async form => {
     const current = planBackup(rows, backup);
     if (JSON.stringify(current) !== JSON.stringify(plan)) {
       previewBackup(backup, current);
@@ -311,7 +393,7 @@ function previewBackup(backup, plan) {
       return false;
     }
     const result = mergeBackup(rows, backup, plan, form.get('conflicts') === 'backup', device);
-    if (result.count) persist(result.rows);
+    if (result.count) await persist(result.rows);
     backupMessage = result.count ? 'Importação concluída. Registros alterados: ' + result.count + '.' : 'Nenhum registro foi alterado.';
     render();
     if (result.count) sync();
@@ -373,4 +455,273 @@ $('form').onsubmit = async event => {
     if (submitted === handler) submit.disabled = false;
   }
 };
-window.addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(sync,60000);render();sync();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+window.addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(sync,60000);render();restoreAccount();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
+function accountCard() {
+  if (!cloudAPI) return '';
+  const message = cloudMessage ? '<p role="status">' + esc(cloudMessage) + '</p>' : '';
+  const actions = controls => '<div class="actions">' + controls.join('') + '</div>';
+  if (cloudLoading) return card('Conta', '<p>Abrindo dados deste aparelho…</p>');
+  if (!cloudStore) return card('Conta', message);
+  if (cloudDraft) {
+    const setup = cloudDraft.envelope.status === 'setup_required';
+    return card('Conta', '<p>' + esc(cloudDraft.session.email) + '</p>' + actions([
+      button(setup ? 'Criar cofre' : 'Desbloquear cofre', setup ? 'accountCreate' : 'accountUnlock', '', 'primary'),
+      button('Cancelar entrada', 'accountCancel')
+    ]) + message);
+  }
+  if (cloud) {
+    const conflicts = cloud.state.queue.filter(item => item.conflict);
+    const list = conflicts.map(op => {
+      const local = describeCloudValue(op.value);
+      const remote = describeCloudValue(cloud.state.heads[op.record]?.value);
+      return '<div class="entry"><strong>' + esc(local) + '</strong><p>' +
+        esc(op.conflict === 'balance' ? 'Saldo insuficiente após sincronizar os outros aparelhos.' : 'Na conta: ' + remote) +
+        '</p>' + actions([button('Usar versão da conta', 'accountKeepRemote', op.record),
+          ...(op.conflict === 'balance' ? [] : [button('Enviar minha versão', 'accountKeepLocal', op.record)])]) + '</div>';
+    }).join('');
+    return card('Conta', '<p>' + esc(cloud.profile.session.email) + '</p>' + actions([
+      button('Sincronizar agora', 'sync'), button('Renovar sessão', 'accountLogin'),
+      button('Copiar dados locais', 'accountCopy'), button('Sair da conta', 'accountLogout')
+    ]) + (cloud.state.queue.length ? '<p>Alterações pendentes: ' + cloud.state.queue.length + '</p>' : '') + message + list);
+  }
+  return card('Conta', actions([
+    button('Entrar', 'accountLogin', '', 'primary'), button('Criar conta', 'accountSignup'),
+    button('Confirmar e-mail', 'accountConfirm'), button('Esqueci minha senha', 'accountRecover')
+  ]) + message);
+}
+
+function describeCloudValue(value) {
+  if (!value || value.deleted) return 'Registro excluído';
+  if (value.expense) return value.expense._0.title + ' · ' + L.money(value.expense._0.cents);
+  if (value.goal) return value.goal._0.title + ' · ' + L.money(value.goal._0.saved);
+  if (value.budget) return L.money(value.budget._0);
+  return 'Registro';
+}
+
+async function restoreAccount() {
+  if (!cloudAPI) return sync();
+  try {
+    cloudStore = await openCloudStore(cloudAPI.origin);
+    const profile = await cloudStore.active();
+    if (profile?.session && profile.keys) useAccount(profile);
+  } catch {
+    cloudMessage = 'Não foi possível abrir os dados da conta.';
+  } finally {
+    cloudLoading = false;
+    render();
+    sync();
+  }
+}
+
+function useAccount(profile) {
+  if (cloud) cloud.stopped = true;
+  cloud = new CloudSync(cloudAPI, cloudStore, profile, account => {
+    if (cloud === account) { rows = account.rows; render(); }
+  });
+  cloudDraft = null;
+  proposedVault = null;
+  rows = cloud.rows;
+}
+
+async function openAccount(session) {
+  if (cloud && cloud.user !== session.user) throw Error('Saia da conta atual antes de entrar em outra.');
+  const profile = await cloudStore.profile(session.user);
+  if (profile?.keys) {
+    await cloud?.running?.catch(() => {});
+    useAccount(await cloudStore.update(session.user, current => ({...current, session}), true));
+    render();
+    sync();
+    return;
+  }
+  const envelope = await cloudAPI.vault(session.access);
+  if (!['ready','setup_required'].includes(envelope?.status)) throw Error('Não foi possível abrir o cofre.');
+  cloudDraft = {session, envelope};
+  proposedVault = null;
+  render();
+}
+
+async function enableVault(keys) {
+  const {session} = cloudDraft;
+  const profile = await cloudStore.update(session.user, old => ({
+    user: session.user, session, keys, state: old?.state ?? emptyCloudState()
+  }), true);
+  useAccount(profile);
+  render();
+  sync();
+}
+
+const accountEmail = () => field('email', 'E-mail', 'email', '', 'required autocomplete="email"');
+const accountPassword = (newPassword = false) => field('password', newPassword ? 'Nova senha' : 'Senha', 'password', '',
+  newPassword ? 'required minlength="8" autocomplete="new-password"' : 'required autocomplete="current-password"');
+const accountCode = () => field('code', 'Código ou link do e-mail', 'password', '',
+  'required autocomplete="one-time-code" autocapitalize="off" spellcheck="false"')
+  + '<p>Se recebeu um link, copie o endereço do botão do e-mail antes de abrir.</p>';
+
+function recoveryModal(initialEmail = '') {
+  let email = initialEmail.trim();
+  let proof = null;
+  const stepTwo = (sent = false) => {
+    $('form-title').textContent = 'Escolha uma nova senha';
+    $('fields').innerHTML = '<p class="account-step">Etapa 2 de 2 · Redefinir senha</p>' +
+      '<p>' + (sent ? 'Se este e-mail estiver cadastrado, uma mensagem foi enviada para ' : 'Use a mensagem de ') +
+      '<strong>' + esc(email) + '</strong>. Digite o código recebido ou cole o endereço original do link antes de abri-lo.</p>' +
+      accountCode() + accountPassword(true) +
+      field('confirmation', 'Confirme a nova senha', 'password', '', 'required minlength="8" autocomplete="new-password"') +
+      '<button type="button" class="account-link" id="recovery-back">Voltar para o e-mail</button>';
+    $('form').querySelector('[type=submit]').textContent = 'Salvar nova senha';
+    $('form').querySelector('[type=submit]').disabled = false;
+    $('error').textContent = '';
+    $('editor').scrollTop = 0;
+    $('recovery-back').onclick = () => {
+      proof = null;
+      stepOne();
+    };
+    $('fields').querySelector('[name=code]').addEventListener('input', () => { proof = null; });
+    handler = async form => {
+      if (form.get('password') !== form.get('confirmation')) throw Error('As senhas precisam ser iguais.');
+      submittingAccount = true;
+      $('cancel').disabled = true;
+      try {
+        if (!proof) proof = await cloudAPI.verifyRecovery(email, form.get('code').trim());
+        await cloudAPI.updatePassword(form.get('password'), proof);
+        proof = null;
+        cloudMessage = 'Senha redefinida. Entre com a nova senha.';
+        render();
+      } finally {
+        submittingAccount = false;
+        $('cancel').disabled = false;
+      }
+    };
+  };
+  const stepOne = () => {
+    $('form-title').textContent = 'Recuperar senha';
+    $('fields').innerHTML = '<p class="account-step">Etapa 1 de 2 · Solicitar e-mail</p>' +
+      '<p>Informe o e-mail da conta. Você receberá uma mensagem para escolher uma nova senha.</p>' +
+      field('email', 'E-mail da conta', 'email', email, 'required autocomplete="email"') +
+      '<button type="button" class="account-link" id="recovery-existing">Já tenho o e-mail de recuperação</button>';
+    $('form').querySelector('[type=submit]').textContent = 'Enviar e-mail';
+    $('error').textContent = '';
+    $('editor').scrollTop = 0;
+    $('recovery-existing').onclick = () => {
+      const input = $('fields').querySelector('[name=email]');
+      if (!input.reportValidity()) return;
+      email = input.value.trim();
+      stepTwo();
+    };
+    handler = async form => {
+      email = form.get('email').trim();
+      submittingAccount = true;
+      $('cancel').disabled = true;
+      try {
+        await cloudAPI.recover(email);
+        stepTwo(true);
+        return false;
+      } finally {
+        submittingAccount = false;
+        $('cancel').disabled = false;
+      }
+    };
+  };
+  modal('Recuperar senha', '', () => false, 'Enviar e-mail');
+  stepOne();
+}
+
+function accountModal(title, fields, submit, label) {
+  modal(title, fields, async form => {
+    submittingAccount = true;
+    $('cancel').disabled = true;
+    try {
+      return await submit(form);
+    } finally {
+      submittingAccount = false;
+      $('cancel').disabled = false;
+    }
+  }, label);
+}
+
+async function accountAction(action, id) {
+  if (!cloudStore || $('editor').open) return;
+  if (action === 'accountLogin') {
+    accountModal('Entrar na conta', accountEmail() + accountPassword(), async form => {
+      await openAccount(cloudSession(await cloudAPI.signIn(form.get('email').trim(), form.get('password'))));
+    }, 'Entrar');
+    const forgot = document.createElement('button');
+    forgot.type = 'button';
+    forgot.className = 'account-link';
+    forgot.textContent = 'Esqueci minha senha';
+    forgot.onclick = async () => {
+      const email = $('fields').querySelector('[name=email]').value;
+      await closeEditor();
+      recoveryModal(email);
+    };
+    $('fields').append(forgot);
+  } else if (action === 'accountSignup') {
+    accountModal('Criar conta', accountEmail() + accountPassword(true), async form => {
+      await cloudAPI.signUp(form.get('email').trim(), form.get('password'));
+      cloudMessage = 'Se o cadastro foi aceito, use o link ou código enviado por e-mail em Confirmar e-mail.';
+      render();
+    }, 'Criar conta');
+  } else if (action === 'accountConfirm') {
+    accountModal('Confirmar e-mail', accountEmail() + accountCode(), async form => {
+      await openAccount(cloudSession(await cloudAPI.confirm(form.get('email').trim(), form.get('code').trim())));
+    }, 'Confirmar');
+  } else if (action === 'accountRecover') {
+    recoveryModal();
+  } else if (action === 'accountCreate' && cloudDraft) {
+    const draft = cloudDraft;
+    proposedVault ??= newCloudVault(draft.session.user);
+    let proposal;
+    try { proposal = await proposedVault; }
+    catch (error) { proposedVault = null; throw error; }
+    if (cloudDraft !== draft || $('editor').open) return;
+    accountModal('Código de recuperação', '<p>Guarde este código. Ele abre seus dados em um aparelho novo.</p><p><code>' +
+      esc(proposal.code) + '</code></p>', async () => {
+      const answer = await cloudAPI.vault(cloudDraft.session.access, proposal.request);
+      if (answer.status !== 'ready') throw Error('Não foi possível criar o cofre.');
+      if (answer.wrapped_key !== proposal.request.p_wrapped_key || answer.salt !== proposal.request.p_salt ||
+          answer.nonce !== proposal.request.p_nonce) {
+        cloudDraft.envelope = answer;
+        proposedVault = null;
+        cloudMessage = 'Outro aparelho criou o cofre. Use o código dele para desbloquear.';
+        render();
+        return true;
+      }
+      await enableVault(proposal.keys);
+    }, 'Guardei o código');
+  } else if (action === 'accountUnlock' && cloudDraft) {
+    accountModal('Desbloquear cofre', field('code', 'Código de recuperação do cofre', 'password', '', 'required autocomplete="off"'),
+      async form => enableVault(await unlockCloudVault(cloudDraft.session.user, cloudDraft.envelope, form.get('code'))), 'Desbloquear');
+  } else if (action === 'accountCancel') {
+    cloudDraft = null;
+    proposedVault = null;
+    render();
+  } else if (action === 'accountCopy' && cloud) {
+    const account = cloud;
+    await account.synchronize();
+    if (cloud !== account || !account.state.caughtUp) throw Error('Aguarde a sincronização da conta.');
+    const local = loadState().rows;
+    const added = Object.create(null);
+    for (const [key, entry] of Object.entries(local)) {
+      const id = await cloudRecordID(account.keys, key);
+      if (!account.state.heads[id] && !account.state.queue.some(op => op.record === id)) added[key] = entry;
+    }
+    await account.replaceRows(account.rows, {...account.rows, ...added});
+    cloudMessage = 'Registros locais novos preparados para sincronização: ' + Object.keys(added).length + '.';
+    render();
+    sync();
+  } else if (action === 'accountKeepRemote' || action === 'accountKeepLocal') {
+    await cloud?.resolve(id, action === 'accountKeepLocal');
+    sync();
+  } else if (action === 'accountLogout' && cloud) {
+    const account = cloud;
+    const token = account.profile.session.access;
+    await account.stop();
+    cloud = null;
+    cloudMessage = '';
+    try { ({rows, pair, device} = loadState()); } catch { rows = {}; blocked = true; }
+    status('Somente neste aparelho');
+    render();
+    await cloudAPI.signOut(token).catch(() => {});
+  }
+}

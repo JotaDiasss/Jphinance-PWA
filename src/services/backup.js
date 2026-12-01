@@ -67,7 +67,7 @@ function normalizeExpense(value, id) {
   return expense;
 }
 
-function normalizeValue(id, value) {
+export function normalizeValue(id, value) {
   if (!object(value)) throw invalid();
   const keys = Object.keys(value);
   if (keys.length !== 1 || !object(value[keys[0]])) throw invalid();

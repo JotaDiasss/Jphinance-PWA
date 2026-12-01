@@ -102,3 +102,5 @@ nav button .icon{transition:color .3s ease;transform:none!important}
 #form [hidden]{display:none}
 #fields a[download]{display:inline-flex;align-items:center;min-height:44px;padding:10px 13px;border-radius:13px;background:var(--mint);color:#173427;font-weight:700;text-decoration:none}
 #fields a[download]:focus-visible{outline:2px solid var(--mint);outline-offset:4px}
+.account-step{color:var(--mint);font-size:13px;font-weight:700;letter-spacing:.02em;margin:0 0 10px}
+.account-link{border:0;background:transparent;color:var(--mint);padding:8px 0;min-height:44px;text-align:left;text-decoration:underline;text-underline-offset:3px}
