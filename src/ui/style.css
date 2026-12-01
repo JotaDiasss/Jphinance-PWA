@@ -106,3 +106,22 @@ nav button .icon{transition:color .3s ease;transform:none!important}
 .account-link{border:0;background:transparent;color:var(--mint);padding:8px 0;min-height:44px;text-align:left;text-decoration:underline;text-underline-offset:3px}
 .totp-qr { display: block; width: min(220px, 100%); height: auto; margin: 12px auto; padding: 10px; background: white; border-radius: 12px; }
 .totp-secret { overflow-wrap: anywhere; text-align: center; }
+
+/* White and forest-green palette, selected by default. */
+:root:not([data-theme=dark]){color-scheme:light;--mint:#006b3c;--muted:#53635b;--panel:#fff;--line:#dce8df;background:#fff;color:#10291b}
+:root:not([data-theme=dark]) body{background:radial-gradient(ellipse at 90% 0,#eaf7ee 0,transparent 47%),#fff}
+:root:not([data-theme=dark]) .card{background:linear-gradient(150deg,#fff,#f7fbf8);box-shadow:0 12px 30px #163a1b12}
+:root:not([data-theme=dark]) .hero{background:linear-gradient(140deg,#e5f4e9,#f8fbf8);border-color:#b7dbc3}
+:root:not([data-theme=dark]) button{background:#eef5ef;color:#123b25}
+:root:not([data-theme=dark]) button.primary{background:#006b3c;color:white}
+:root:not([data-theme=dark]) button.danger,:root:not([data-theme=dark]) .negative{color:#af2e2e}
+:root:not([data-theme=dark]) input,:root:not([data-theme=dark]) select{background:white;color:#10291b}
+:root:not([data-theme=dark]) dialog{background:#fff;color:#10291b}
+:root:not([data-theme=dark]) nav{background:#fffffff2;border-color:#d6e7da;box-shadow:0 14px 40px #173d201f,inset 0 1px 0 #fff}
+:root:not([data-theme=dark]) nav button{background:transparent;color:#617367}
+:root:not([data-theme=dark]) nav button.active{color:#006b3c;background:transparent}
+:root:not([data-theme=dark]) .nav-indicator{background:#e1f2e6;border-color:#b9dec4;box-shadow:0 3px 10px #1e5b2c18}
+:root:not([data-theme=dark]) .calendar .chosen{color:white}
+:root:not([data-theme=dark]) #fields a[download]{color:white}
+:root:not([data-theme=dark]) .totp-secret{color:#10291b}
+@media(hover:hover) and (pointer:fine){:root:not([data-theme=dark]) button:hover{background:#dff0e4;border-color:#8ac9a2}:root:not([data-theme=dark]) button.primary:hover{background:#00572f}:root:not([data-theme=dark]) nav button:hover{background:#edf6ef;color:#006b3c}}

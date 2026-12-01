@@ -10,6 +10,16 @@ import * as C from '../services/crypto.js';
 import { decodeBackup, encodeBackup, maxBackupBytes, mergeBackup, minimumBackupPasswordLength, planBackup } from '../services/backup.js';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Date(), current=()=>L.month(today()), mname=m=>L.date(m).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+const themeKey = 'jphinance-theme';
+let theme = 'light';
+try { theme = localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light'; } catch {}
+function setTheme(value) {
+  theme = value === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#101112' : '#ffffff';
+  try { localStorage.setItem(themeKey, theme); } catch {}
+}
+setTheme(theme);
 let rows={},pair=null,blocked=false,device,active='home',selected=current(),day=null,busy=false,pending=false,pairing=false,handler;
 try{({rows,pair,device}=loadState())}catch{blocked=true;$('status').textContent='Erro ao abrir dados locais';}
 let backupMessage = "";
@@ -140,7 +150,7 @@ if(active==='savings'){
   }).join('');
   html=`<h1>Caixinhas</h1>${card('Total guardado',big(L.sum(savings))+button('Nova caixinha','deposit','','primary'),'hero')}${boxes||'<p>Crie sua primeira caixinha.</p>'}`;
 }
-if(active==='settings')html=`<h1>Ajustes</h1>${accountCard()}${backupCard()}${cloud ? '' : card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
+if(active==='settings')html=`<h1>Ajustes</h1>${card('Aparência', '<p>Escolha a paleta do aplicativo.</p><div class="actions theme-actions">' + button('Branco e verde', 'theme', 'light', theme === 'light' ? 'primary' : '') + button('Escuro e verde', 'theme', 'dark', theme === 'dark' ? 'primary' : '') + '</div>')}${accountCard()}${backupCard()}${cloud ? '' : card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
 const group = groupOf(active);
 if (sections[group]) {
   const label = pages.find(([id]) => id === group)[1];
@@ -313,7 +323,7 @@ function moveBoxMoney(id, withdraw) {
   });
 }
 
-async function action(a,id){if(a==='group'){changePage(lastSection[id] || id)}else if(a==='page'){changePage(id)}else if(a==='month'){selected=L.shift(selected,Number(id));day=null;render()}else if(a==='day'){day=id?Number(id):null;render()}else if(a==='expense'||a==='recurring')editExpense(id,a==='recurring');else if(a==='budget')modal('Orçamento mensal',moneyField('amount','Orçamento (R$)',L.value(rows.budget,'budget')||0),f=>set('budget',L.content('budget',cents(f.get('amount')))));else if(a==='addGoal'||a==='withdrawGoal')moveGoalMoney(a==='withdrawGoal');else if(a==='goal'||a==='editGoal'){const g=L.value(rows.goal,'goal');modal('Minha meta',field('title','Objetivo','text',g?.title||'','required')+moneyField('target','Valor alvo',g?.target||0)+(g?'':moneyField('saved','Já guardado',0))+field('deadline','Prazo','date',L.iso(g?L.fromSwift(g.deadline):today()),'required')+field('notes','Observações','text',g?.notes||''),f=>{const target=cents(f.get('target'));if(!target||!f.get('title').trim())throw Error('Informe um objetivo e valor.');return set('goal',L.content('goal',{title:f.get('title').trim(),target,saved:g?(L.value(rows.goal,'goal')?.saved??g.saved):cents(f.get('saved')),deadline:L.swift(L.parseDate(f.get('deadline'))),notes:f.get('notes')}));});}else if(a==='rename')modal('Renomear caixinha',field('name','Novo nome','text',id,'required maxlength="64"'),async f=>{await persist(L.renameBox(rows,id,f.get('name'),device));render();sync()});else if(a==='deposit'||a==='withdraw')moveBoxMoney(id,a==='withdraw');else if(a==='deleteBox'){
+async function action(a,id){if(a==='theme'){setTheme(id);render()}else if(a==='group'){changePage(lastSection[id] || id)}else if(a==='page'){changePage(id)}else if(a==='month'){selected=L.shift(selected,Number(id));day=null;render()}else if(a==='day'){day=id?Number(id):null;render()}else if(a==='expense'||a==='recurring')editExpense(id,a==='recurring');else if(a==='budget')modal('Orçamento mensal',moneyField('amount','Orçamento (R$)',L.value(rows.budget,'budget')||0),f=>set('budget',L.content('budget',cents(f.get('amount')))));else if(a==='addGoal'||a==='withdrawGoal')moveGoalMoney(a==='withdrawGoal');else if(a==='goal'||a==='editGoal'){const g=L.value(rows.goal,'goal');modal('Minha meta',field('title','Objetivo','text',g?.title||'','required')+moneyField('target','Valor alvo',g?.target||0)+(g?'':moneyField('saved','Já guardado',0))+field('deadline','Prazo','date',L.iso(g?L.fromSwift(g.deadline):today()),'required')+field('notes','Observações','text',g?.notes||''),f=>{const target=cents(f.get('target'));if(!target||!f.get('title').trim())throw Error('Informe um objetivo e valor.');return set('goal',L.content('goal',{title:f.get('title').trim(),target,saved:g?(L.value(rows.goal,'goal')?.saved??g.saved):cents(f.get('saved')),deadline:L.swift(L.parseDate(f.get('deadline'))),notes:f.get('notes')}));});}else if(a==='rename')modal('Renomear caixinha',field('name','Novo nome','text',id,'required maxlength="64"'),async f=>{await persist(L.renameBox(rows,id,f.get('name'),device));render();sync()});else if(a==='deposit'||a==='withdraw')moveBoxMoney(id,a==='withdraw');else if(a==='deleteBox'){
   if(!confirm('Excluir a caixinha “'+id+'” e todo o seu histórico?'))return;
   await persist(L.deleteBox(rows,id,device));render();sync();
 }else if(a==='delete'){if(!confirm('Excluir este registro?'))return;const e=L.value(rows[id],'expense');await set(id,e?.monthlyRates?.length?L.content('expense',{...e,endsBefore:Math.min(e.endsBefore||Infinity,current())}):L.content('deleted'));}else if(a==='sync')sync();else if(a==='pair')editPair();
