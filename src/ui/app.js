@@ -2,10 +2,12 @@ import {bindMoneyFields, displayCents, readCents as cents} from './money-input.j
 import * as L from '../domain/ledger.js';
 import {loadState,saveLedger,savePair} from "../services/storage.js";
 import * as C from '../services/crypto.js';
+import { decodeBackup, encodeBackup, maxBackupBytes, mergeBackup, minimumBackupPasswordLength, planBackup } from '../services/backup.js';
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Date(), current=()=>L.month(today()), mname=m=>L.date(m).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
 let rows={},pair=null,blocked=false,device,active='home',selected=current(),day=null,busy=false,pending=false,pairing=false,handler;
 try{({rows,pair,device}=loadState())}catch{blocked=true;$('status').textContent='Erro ao abrir dados locais';}
+let backupMessage = "";
 const status=s=>$('status').textContent=s;
 function persist(next){if(blocked)throw Error('Dados locais bloqueados.');saveLedger(next);rows=next;}
 function set(id,v){persist({...rows,[id]:{clock:Math.max(0,...Object.values(rows).map(e=>e.clock))+1,device,value:v}});render();sync();}
@@ -53,7 +55,7 @@ if(active==='savings'){
   }).join('');
   html=`<h1>Caixinhas</h1>${card('Total guardado',big(L.sum(savings))+button('Nova caixinha','deposit','','primary'),'hero')}${boxes||'<p>Crie sua primeira caixinha.</p>'}`;
 }
-if(active==='settings')html=`<h1>Ajustes</h1>${card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
+if(active==='settings')html=`<h1>Ajustes</h1>${backupCard()}${card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
 const group = groupOf(active);
 if (sections[group]) {
   const label = pages.find(([id]) => id === group)[1];
@@ -66,9 +68,14 @@ const field=(name,label,type='text',v='',extra='')=>`<label>${label}<input name=
 const moneyField=(name,label,v=0)=>field(name,label,'text',displayCents(v),'data-money inputmode="numeric" autocomplete="off" required');
 const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 let savedScroll=0,closingEditor=false,pageMotion=null,queuedPage=null;
-function modal(title,fields,fn){
+function modal(title,fields,fn,submitLabel='Salvar'){
   const editor=$('editor');
   $('form-title').textContent=title;$('fields').innerHTML=fields;$('error').textContent='';handler=fn;
+  const submit = $('form').querySelector('[type=submit]');
+  submit.hidden = false;
+  submit.disabled = false;
+  submit.textContent = submitLabel;
+  $('cancel').textContent = 'Cancelar';
   bindMoneyFields($('fields'));
   savedScroll=window.scrollY;
   document.body.style.top=`-${savedScroll}px`;
@@ -80,7 +87,7 @@ async function closeEditor(){
   closingEditor=true;
   try{
     if(!reducedMotion())await editor.animate([{transform:'translateY(0)',opacity:1},{transform:'translateY(48px)',opacity:0}],{duration:240,easing:'cubic-bezier(.4,0,1,1)'}).finished;
-  }finally{editor.close();closingEditor=false;}
+  }finally{editor.close();handler=null;closingEditor=false;}
 }
 $('editor').addEventListener('cancel',event=>{event.preventDefault();closeEditor()});
 $('editor').addEventListener('close',()=>{
@@ -224,7 +231,93 @@ function moveBoxMoney(id, withdraw) {
 async function action(a,id){if(a==='group'){changePage(lastSection[id] || id)}else if(a==='page'){changePage(id)}else if(a==='month'){selected=L.shift(selected,Number(id));day=null;render()}else if(a==='day'){day=id?Number(id):null;render()}else if(a==='expense'||a==='recurring')editExpense(id,a==='recurring');else if(a==='budget')modal('Orçamento mensal',moneyField('amount','Orçamento (R$)',L.value(rows.budget,'budget')||0),f=>set('budget',L.content('budget',cents(f.get('amount')))));else if(a==='addGoal'||a==='withdrawGoal')moveGoalMoney(a==='withdrawGoal');else if(a==='goal'||a==='editGoal'){const g=L.value(rows.goal,'goal');modal('Minha meta',field('title','Objetivo','text',g?.title||'','required')+moneyField('target','Valor alvo',g?.target||0)+(g?'':moneyField('saved','Já guardado',0))+field('deadline','Prazo','date',L.iso(g?L.fromSwift(g.deadline):today()),'required')+field('notes','Observações','text',g?.notes||''),f=>{const target=cents(f.get('target'));if(!target||!f.get('title').trim())throw Error('Informe um objetivo e valor.');set('goal',L.content('goal',{title:f.get('title').trim(),target,saved:g?(L.value(rows.goal,'goal')?.saved??g.saved):cents(f.get('saved')),deadline:L.swift(L.parseDate(f.get('deadline'))),notes:f.get('notes')}));});}else if(a==='rename')modal('Renomear caixinha',field('name','Novo nome','text',id,'required maxlength="64"'),f=>{persist(L.renameBox(rows,id,f.get('name'),device));render();sync()});else if(a==='deposit'||a==='withdraw')moveBoxMoney(id,a==='withdraw');else if(a==='deleteBox'){
   if(!confirm('Excluir a caixinha “'+id+'” e todo o seu histórico?'))return;
   persist(L.deleteBox(rows,id,device));render();sync();
-}else if(a==='delete'){if(!confirm('Excluir este registro?'))return;const e=L.value(rows[id],'expense');set(id,e?.monthlyRates?.length?L.content('expense',{...e,endsBefore:Math.min(e.endsBefore||Infinity,current())}):L.content('deleted'));}else if(a==='sync')sync();else if(a==='pair')editPair();}
+}else if(a==='delete'){if(!confirm('Excluir este registro?'))return;const e=L.value(rows[id],'expense');set(id,e?.monthlyRates?.length?L.content('expense',{...e,endsBefore:Math.min(e.endsBefore||Infinity,current())}):L.content('deleted'));}else if(a==='sync')sync();else if(a==='pair')editPair();
+  else if(a==='exportBackup')editExportBackup();
+  else if(a==='importBackup')editImportBackup();
+}
+function backupCard() {
+  return card('Backup dos dados',
+    '<p>Salve ou restaure seus dados com um arquivo protegido por senha, compatível com o Mac e o PWA.</p>'
+    + '<div class="actions">' + button('Exportar backup', 'exportBackup') + button('Importar backup', 'importBackup') + '</div>'
+    + (backupMessage ? '<p role="status">' + esc(backupMessage) + '</p>' : ''));
+}
+
+function editExportBackup() {
+  const passwordField = field('password', 'Senha do backup', 'password', '', 'required autocomplete="new-password"');
+  const confirmation = field('confirmation', 'Confirme a senha', 'password', '', 'required autocomplete="new-password"');
+  modal('Exportar backup', '<p>Crie uma senha de pelo menos 8 caracteres e guarde-a para restaurar o backup.</p>'
+    + passwordField + confirmation, prepare, 'Preparar backup');
+
+  async function prepare(form) {
+    if (blocked) throw Error('Não foi possível acessar os dados locais.');
+    const password = form.get('password').normalize('NFC');
+    if (Array.from(password).length < minimumBackupPasswordLength) throw Error('Use pelo menos 8 caracteres.');
+    if (password !== form.get('confirmation').normalize('NFC')) throw Error('As senhas precisam ser iguais.');
+    const json = await encodeBackup(rows, password);
+    if (handler !== prepare || closingEditor || !$('editor').open) return false;
+    const url = URL.createObjectURL(new Blob([json], {type: 'application/json'}));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'Jphinance-backup-' + L.stamp(today()) + '.json';
+    link.textContent = 'Baixar backup';
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    actions.append(link);
+    $('fields').replaceChildren(actions);
+    $('form').querySelector('[type=submit]').hidden = true;
+    $('cancel').textContent = 'Fechar';
+    $('editor').addEventListener('close', () => setTimeout(() => URL.revokeObjectURL(url), 1000), {once: true});
+    link.focus();
+    return false;
+  }
+}
+
+function editImportBackup() {
+  const fileField = '<label>Arquivo de backup<input name="backup" type="file" accept=".json,application/json" required></label>';
+  const password = field('password', 'Senha do backup', 'password', '', 'required autocomplete="off"');
+  modal('Importar backup', fileField + password, readBackup, 'Ver prévia');
+
+  async function readBackup(form) {
+    if (blocked) throw Error('Não foi possível acessar os dados locais.');
+    const file = form.get('backup');
+    if (file.size > maxBackupBytes) throw Error('O backup excede o limite de 32 MB.');
+    const backup = await decodeBackup(await file.text(), form.get('password'));
+    if (handler !== readBackup || closingEditor || !$('editor').open) return false;
+    previewBackup(backup, planBackup(rows, backup));
+    return false;
+  }
+}
+
+function previewBackup(backup, plan) {
+  const { additions, conflicts, unchanged } = plan;
+  let fields = '<p>Novos: ' + additions.length + ' · Iguais: ' + unchanged + ' · Conflitos: ' + conflicts.length + '</p>';
+  if (conflicts.length) {
+    fields += '<label>Registros em conflito<select name="conflicts"><option value="keep">Manter os dados atuais</option>'
+      + '<option value="backup">Usar a versão do arquivo</option></select></label>'
+      + '<p>Usar a versão do arquivo pode excluir ou restaurar registros em conflito.</p>';
+  }
+  if (!additions.length && !conflicts.length) fields += '<p>Nenhum registro será alterado.</p>';
+  $('fields').innerHTML = fields;
+  const submit = $('form').querySelector('[type=submit]');
+  submit.textContent = 'Importar dados';
+  submit.disabled = false;
+  submit.hidden = !additions.length && !conflicts.length;
+  if (submit.hidden) $('cancel').textContent = 'Fechar';
+  handler = form => {
+    const current = planBackup(rows, backup);
+    if (JSON.stringify(current) !== JSON.stringify(plan)) {
+      previewBackup(backup, current);
+      $('error').textContent = 'Os dados locais mudaram. Confira a prévia atualizada antes de importar.';
+      return false;
+    }
+    const result = mergeBackup(rows, backup, plan, form.get('conflicts') === 'backup', device);
+    if (result.count) persist(result.rows);
+    backupMessage = result.count ? 'Importação concluída. Registros alterados: ' + result.count + '.' : 'Nenhum registro foi alterado.';
+    render();
+    if (result.count) sync();
+  };
+}
+
 function editPair() {
   const title = pair ? 'Alterar link de sincronização' : 'Conectar aparelhos';
   const help = pair ? '<p>Ao salvar, seus registros locais serão sincronizados com o cofre do novo link.</p>' : '';
@@ -259,4 +352,25 @@ function editPair() {
   });
 }
 
-document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b)action(b.dataset.action,b.dataset.arg).catch(err=>alert(err.message))});$('cancel').onclick=()=>closeEditor();$('form').onsubmit=async e=>{e.preventDefault();const submit=e.target.querySelector('[type=submit]');submit.disabled=true;try{await handler(new FormData(e.target));await closeEditor()}catch(err){$('error').textContent=err.message||'Não foi possível concluir.'}finally{submit.disabled=false}};window.addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(sync,60000);render();sync();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+document.addEventListener('click', event => {
+  const control = event.target.closest('[data-action]');
+  if (control) action(control.dataset.action, control.dataset.arg).catch(error => alert(error.message));
+});
+$('cancel').onclick = () => closeEditor();
+$('form').onsubmit = async event => {
+  event.preventDefault();
+  const submit = event.target.querySelector('[type=submit]');
+  const submitted = handler;
+  if (!submitted || submit.disabled || submit.hidden || closingEditor) return;
+  $('error').textContent = '';
+  submit.disabled = true;
+  try {
+    const result = await submitted(new FormData(event.target));
+    if (result !== false && submitted === handler) await closeEditor();
+  } catch (error) {
+    if (submitted === handler) $('error').textContent = error.message || 'Não foi possível concluir.';
+  } finally {
+    if (submitted === handler) submit.disabled = false;
+  }
+};
+window.addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(sync,60000);render();sync();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
