@@ -9,7 +9,7 @@ export class CloudHTTPError extends Error {
 }
 
 export class CloudAPI {
-  constructor(config, request = fetch) {
+  constructor(config, request = (...args) => globalThis.fetch(...args)) {
     const url = new URL(config.url);
     if (url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
         (url.protocol !== 'https:' && !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) {
@@ -64,6 +64,7 @@ export class CloudAPI {
 
   confirm(email, token) { return this.verifyEmail(email, token, 'email'); }
   recover(email) { return this.send('/auth/v1/recover', { email }); }
+  user(token) { return this.send('/auth/v1/user', undefined, token, 'GET'); }
   verifyRecovery(email, token) { return this.verifyEmail(email, token, 'recovery'); }
   updatePassword(password, proof) {
     if (!proof?.access_token) throw Error('Verifique o e-mail de recuperação novamente.');

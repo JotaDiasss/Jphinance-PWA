@@ -7,6 +7,22 @@ import { content, value } from '../src/domain/ledger.js';
 
 const account = '85e4f959-af4f-44c6-9b94-25c79ada2762';
 
+test('requisição padrão chama fetch com contexto de Window', async () => {
+  const original = globalThis.fetch;
+  let called = false;
+  globalThis.fetch = function () {
+    assert.equal(this, globalThis);
+    called = true;
+    return Promise.resolve(Response.json({}));
+  };
+  try {
+    await new CloudAPI({url: 'https://pilot.supabase.co', key: 'sb_publishable_test'}).recover('teste@example.test');
+    assert.ok(called);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('código de recuperação e envelopes vinculam os registros à conta e à operação', async () => {
   const vault = await newCloudVault(account);
   const envelope = {

@@ -19,6 +19,10 @@ let cloudLoading = !!cloudAPI;
 let cloudStore, cloud, cloudDraft, proposedVault;
 let cloudMessage = '';
 let submittingAccount = false;
+const authRedirect = new URLSearchParams(location.hash.slice(1));
+if (authRedirect.has('access_token') || authRedirect.has('error')) {
+  history.replaceState(history.state, '', location.pathname + location.search);
+}
 
 async function persist(next, goalDelta) {
   if (cloudLoading) throw Error('Aguarde a abertura da conta.');
@@ -511,7 +515,28 @@ async function restoreAccount() {
     cloudLoading = false;
     render();
     sync();
+    await handleAuthRedirect();
   }
+}
+
+async function handleAuthRedirect() {
+  if (!cloudAPI || !cloudStore) return;
+  const type = authRedirect.get('type');
+  const access = authRedirect.get('access_token');
+  if (authRedirect.has('error')) {
+    cloudMessage = 'O link de e-mail expirou ou não pôde ser confirmado. Solicite uma nova mensagem.';
+  } else if (access && ['signup', 'email'].includes(type)) {
+    cloudMessage = 'E-mail confirmado. Entre com o e-mail e a senha que você escolheu.';
+  } else if (access && type === 'recovery') {
+    try {
+      const user = await cloudAPI.user(access);
+      if (!user?.email) throw Error('O link de recuperação não contém uma conta válida.');
+      recoveryModal(user.email, {access_token: access});
+    } catch (error) {
+      cloudMessage = error.message;
+    }
+  }
+  render();
 }
 
 function useAccount(profile) {
@@ -558,26 +583,26 @@ const accountCode = () => field('code', 'Código ou link do e-mail', 'password',
   'required autocomplete="one-time-code" autocapitalize="off" spellcheck="false"')
   + '<p>Se recebeu um link, copie o endereço do botão do e-mail antes de abrir.</p>';
 
-function recoveryModal(initialEmail = '') {
+function recoveryModal(initialEmail = '', initialProof = null) {
   let email = initialEmail.trim();
-  let proof = null;
+  let proof = initialProof;
   const stepTwo = (sent = false) => {
     $('form-title').textContent = 'Escolha uma nova senha';
     $('fields').innerHTML = '<p class="account-step">Etapa 2 de 2 · Redefinir senha</p>' +
       '<p>' + (sent ? 'Se este e-mail estiver cadastrado, uma mensagem foi enviada para ' : 'Use a mensagem de ') +
-      '<strong>' + esc(email) + '</strong>. Digite o código recebido ou cole o endereço original do link antes de abri-lo.</p>' +
-      accountCode() + accountPassword(true) +
+      '<strong>' + esc(email) + '</strong>. ' + (initialProof ? 'Link verificado. Escolha sua nova senha.' :
+        'Digite o código recebido ou cole o endereço original do link antes de abri-lo.') + '</p>' +
+      (proof ? '' : accountCode()) + accountPassword(true) +
       field('confirmation', 'Confirme a nova senha', 'password', '', 'required minlength="8" autocomplete="new-password"') +
-      '<button type="button" class="account-link" id="recovery-back">Voltar para o e-mail</button>';
+      (initialProof ? '' : '<button type="button" class="account-link" id="recovery-back">Voltar para o e-mail</button>');
     $('form').querySelector('[type=submit]').textContent = 'Salvar nova senha';
     $('form').querySelector('[type=submit]').disabled = false;
     $('error').textContent = '';
     $('editor').scrollTop = 0;
-    $('recovery-back').onclick = () => {
-      proof = null;
-      stepOne();
-    };
-    $('fields').querySelector('[name=code]').addEventListener('input', () => { proof = null; });
+    if (!initialProof) {
+      $('recovery-back').onclick = () => { proof = null; stepOne(); };
+      $('fields').querySelector('[name=code]').addEventListener('input', () => { proof = null; });
+    }
     handler = async form => {
       if (form.get('password') !== form.get('confirmation')) throw Error('As senhas precisam ser iguais.');
       submittingAccount = true;
@@ -624,7 +649,8 @@ function recoveryModal(initialEmail = '') {
     };
   };
   modal('Recuperar senha', '', () => false, 'Enviar e-mail');
-  stepOne();
+  if (initialProof) stepTwo();
+  else stepOne();
 }
 
 function accountModal(title, fields, submit, label) {
@@ -659,7 +685,7 @@ async function accountAction(action, id) {
   } else if (action === 'accountSignup') {
     accountModal('Criar conta', accountEmail() + accountPassword(true), async form => {
       await cloudAPI.signUp(form.get('email').trim(), form.get('password'));
-      cloudMessage = 'Se o cadastro foi aceito, use o link ou código enviado por e-mail em Confirmar e-mail.';
+      cloudMessage = 'Abra o e-mail de confirmação e toque em “Confirm email address”. O PWA abrirá para confirmar a conta; depois entre com a senha escolhida.';
       render();
     }, 'Criar conta');
   } else if (action === 'accountConfirm') {
