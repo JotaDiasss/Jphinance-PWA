@@ -685,7 +685,7 @@ async function accountAction(action, id) {
   } else if (action === 'accountSignup') {
     accountModal('Criar conta', accountEmail() + accountPassword(true), async form => {
       await cloudAPI.signUp(form.get('email').trim(), form.get('password'));
-      cloudMessage = 'Abra o e-mail de confirmação e toque em “Confirm email address”. O PWA abrirá para confirmar a conta; depois entre com a senha escolhida.';
+      cloudMessage = 'Se a conta for nova, abra o e-mail de confirmação e toque em “Confirm email address”. Se já confirmou a conta, nenhum novo e-mail será enviado: toque em Entrar e use a senha do primeiro cadastro.';
       render();
     }, 'Criar conta');
   } else if (action === 'accountConfirm') {
