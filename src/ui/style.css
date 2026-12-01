@@ -99,5 +99,6 @@ nav button .icon{transition:color .3s ease;transform:none!important}
   margin-bottom: 14px;
 }
 
+#form [hidden]{display:none}
 #fields a[download]{display:inline-flex;align-items:center;min-height:44px;padding:10px 13px;border-radius:13px;background:var(--mint);color:#173427;font-weight:700;text-decoration:none}
 #fields a[download]:focus-visible{outline:2px solid var(--mint);outline-offset:4px}
