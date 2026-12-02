@@ -12,15 +12,14 @@ const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g
 const today=()=>new Date(), current=()=>L.month(today()), mname=m=>L.date(m).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
 const themeKey = 'jphinance-theme';
 const themeOptions = [
-  ['light', 'Branco e verde', '#006b3c', '#ffffff'],
-  ['dark', 'Escuro e verde', '#a1efc7', '#101112'],
+  ['light', 'Esmeralda claro', '#006b3c', '#ffffff'],
+  ['dark', 'Esmeralda escuro', '#a1efc7', '#101112'],
   ['terracotta-light', 'Terracota claro', '#b85c38', '#faf6f0'],
   ['terracotta-dark', 'Terracota escuro', '#e08a55', '#171412'],
   ['amethyst-light', 'Ametista claro', '#6843a6', '#f8f6fc'],
   ['amethyst-dark', 'Ametista escuro', '#b99af2', '#17131f'],
-  ['sand-olive', 'Areia e oliva', '#667744', '#f3efdf'],
-  ['coffee-copper', 'Café e cobre', '#bc7955', '#1e1917'],
-  ['petrol-ice', 'Azul petróleo e gelo', '#17646c', '#eef5f4']
+  ['petrol-ice', 'Azul petróleo claro', '#17646c', '#eef5f4'],
+  ['petrol-dark', 'Azul petróleo escuro', '#83d0cd', '#111c20']
 ];
 const themeNames = new Set(themeOptions.map(([id]) => id));
 let theme = 'light';
@@ -142,6 +141,16 @@ const card=(title,body,cls='')=>`<section class="card ${cls}">${title?`<h2>${esc
 const big=(n)=>`<div class="amount ${n<0?'negative':'mint'}">${L.money(n)}</div>`;
 const row=(label,cents)=>`<div class="row entry"><span>${esc(label)}</span><strong>${L.money(cents)}</strong></div>`;
 const expenseRow=e=>`<div class="expense-entry entry"><div class="expense-info"><strong title="${esc(e.title)}">${esc(e.title)}</strong><small>${esc(e.category)} · ${L.fromSwift(e.date).toLocaleDateString('pt-BR')}${e.monthlyRates?.length?' · Mensal':''}</small></div><div class="expense-controls"><strong>${L.money(e.cents)}</strong><div class="expense-actions">${button('Editar','expense',e.id)}${button('Excluir','delete',e.id,'danger')}</div></div></div>`;
+function appearanceCard() {
+  const swatch = (accentColor, backgroundColor) =>
+    `<span class="theme-swatch" style="--preview-accent:${accentColor};--preview-bg:${backgroundColor}" aria-hidden="true"></span>`;
+  const options = themeOptions.map(([id, label, color, surface]) =>
+    `<button type="button" data-action="theme" data-arg="${id}" aria-pressed="${theme === id}">
+      ${swatch(color, surface)}<span>${label}</span><span class="theme-check" aria-hidden="true">✓</span>
+    </button>`).join('');
+  return card('Aparência', `<div class="theme-options" role="group" aria-label="Escolher tema">${options}</div>`);
+}
+
 function render(){const expenses=L.entries(rows,current()),spent=L.sum(expenses),budget=L.value(rows.budget,'budget')||0,goal=L.value(rows.goal,'goal'),savings=L.deposits(rows);let html='';if(!$('nav').children.length)$('nav').innerHTML=`<div class="nav-indicator" style="--tab:${pages.findIndex(([id])=>id===active)}"></div>`+pages.map(([id,label])=>`<button class="${active===id?'active':''}" data-action="group" data-arg="${id}" ${active===id?'aria-current="page"':''}>${icon(id)}<span>${label}</span></button>`).join('');updateNavIndicator();for(const tab of $('nav').querySelectorAll('button')){const chosen=tab.dataset.arg===groupOf(active);tab.classList.toggle('active',chosen);if(chosen)tab.setAttribute('aria-current','page');else tab.removeAttribute('aria-current')}
 if(active==='home'){const totals={};for(const e of expenses)totals[e.category]=(totals[e.category]||0)+e.cents;html=`${card('Disponível neste mês',big(budget-spent)+`<div class="row"><div><small>Orçamento</small><strong>${L.money(budget)}</strong></div><div><small>Gastos</small><strong>${L.money(spent)}</strong></div></div><div class="actions">${button('+ Novo gasto','expense','','primary')}${button('Orçamento','budget')}</div>`,'hero')}<div class="grid">${card('Por categoria',Object.entries(totals).map(([k,v])=>`<div class="row"><span>${esc(k)}</span><strong>${L.money(v)}</strong></div><div class="bar" style="width:${100*v/Math.max(1,spent)}%"></div>`).join('')||'<p>Nenhum gasto neste mês.</p>')}${card('Caixinhas',big(L.sum(savings))+button('Abrir caixinhas','page','savings'))}${card('Últimos gastos',expenses.filter(e=>L.stamp(L.fromSwift(e.date))<=L.stamp(today())).slice(0,4).map(expenseRow).join('')||'<p>Seus lançamentos aparecem aqui.</p>')}</div>`;}
 if(active==='agenda'){const es=L.entries(rows,selected),first=L.date(selected),days=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();let cells=['D','S','T','Q','Q','S','S'].map(s=>`<small>${s}</small>`).join('')+'<span></span>'.repeat(first.getDay());for(let d=1;d<=days;d++)cells+=button(d,'day',d,(day===d?'chosen ':'')+(es.some(e=>L.fromSwift(e.date).getDate()===d)?'marked':''));const filtered=day?es.filter(e=>L.fromSwift(e.date).getDate()===day):es;html=`<h1>Agenda</h1>${card('',`<div class="row month">${button('‹','month',-1)}<strong>${mname(selected)}</strong>${button('›','month',1)}</div><div class="calendar">${cells}</div><div class="actions">${button('Mês inteiro','day','')}${button('+ Gasto','expense','','primary')}</div>`)}${card(day?'Dia '+day:'Mês inteiro',big(L.sum(filtered))+filtered.map(expenseRow).join('')+(filtered.length?'':'<p>Nenhum lançamento.</p>')+row('Mês anterior',L.sum(L.entries(rows,L.shift(selected,-1)))))}`;}
@@ -162,7 +171,7 @@ if(active==='savings'){
   }).join('');
   html=`<h1>Caixinhas</h1>${card('Total guardado',big(L.sum(savings))+button('Nova caixinha','deposit','','primary'),'hero')}${boxes||'<p>Crie sua primeira caixinha.</p>'}`;
 }
-if(active==='settings')html=`<h1>Ajustes</h1>${card('Aparência', '<p>Escolha a paleta do aplicativo.</p><div class="theme-actions" role="group" aria-label="Temas">' + themeOptions.map(([id, label]) => `<button type="button" data-action="theme" data-arg="${id}" aria-pressed="${theme === id}"><span>${esc(label)}</span></button>`).join('') + '</div>')}${accountCard()}${backupCard()}${cloud ? '' : card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
+if(active==='settings')html=`<h1>Ajustes</h1>${accountCard()}${backupCard()}${cloud ? '' : card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}<div class="settings-last-row">${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}${appearanceCard()}</div>`;
 const group = groupOf(active);
 if (sections[group]) {
   const label = pages.find(([id]) => id === group)[1];
@@ -335,7 +344,11 @@ function moveBoxMoney(id, withdraw) {
   });
 }
 
-async function action(a,id){if(a==='theme'){setTheme(id);render()}else if(a==='group'){changePage(lastSection[id] || id)}else if(a==='page'){changePage(id)}else if(a==='month'){selected=L.shift(selected,Number(id));day=null;render()}else if(a==='day'){day=id?Number(id):null;render()}else if(a==='expense'||a==='recurring')editExpense(id,a==='recurring');else if(a==='budget')modal('Orçamento mensal',moneyField('amount','Orçamento (R$)',L.value(rows.budget,'budget')||0),f=>set('budget',L.content('budget',cents(f.get('amount')))));else if(a==='addGoal'||a==='withdrawGoal')moveGoalMoney(a==='withdrawGoal');else if(a==='goal'||a==='editGoal'){const g=L.value(rows.goal,'goal');modal('Minha meta',field('title','Objetivo','text',g?.title||'','required')+moneyField('target','Valor alvo',g?.target||0)+(g?'':moneyField('saved','Já guardado',0))+field('deadline','Prazo','date',L.iso(g?L.fromSwift(g.deadline):today()),'required')+field('notes','Observações','text',g?.notes||''),f=>{const target=cents(f.get('target'));if(!target||!f.get('title').trim())throw Error('Informe um objetivo e valor.');return set('goal',L.content('goal',{title:f.get('title').trim(),target,saved:g?(L.value(rows.goal,'goal')?.saved??g.saved):cents(f.get('saved')),deadline:L.swift(L.parseDate(f.get('deadline'))),notes:f.get('notes')}));});}else if(a==='rename')modal('Renomear caixinha',field('name','Novo nome','text',id,'required maxlength="64"'),async f=>{await persist(L.renameBox(rows,id,f.get('name'),device));render();sync()});else if(a==='deposit'||a==='withdraw')moveBoxMoney(id,a==='withdraw');else if(a==='deleteBox'){
+async function action(a,id){if(a==='theme'){
+  setTheme(id);
+  render();
+  $('screen').querySelector('.theme-options [aria-pressed="true"]')?.focus({preventScroll: true});
+}else if(a==='group'){changePage(lastSection[id] || id)}else if(a==='page'){changePage(id)}else if(a==='month'){selected=L.shift(selected,Number(id));day=null;render()}else if(a==='day'){day=id?Number(id):null;render()}else if(a==='expense'||a==='recurring')editExpense(id,a==='recurring');else if(a==='budget')modal('Orçamento mensal',moneyField('amount','Orçamento (R$)',L.value(rows.budget,'budget')||0),f=>set('budget',L.content('budget',cents(f.get('amount')))));else if(a==='addGoal'||a==='withdrawGoal')moveGoalMoney(a==='withdrawGoal');else if(a==='goal'||a==='editGoal'){const g=L.value(rows.goal,'goal');modal('Minha meta',field('title','Objetivo','text',g?.title||'','required')+moneyField('target','Valor alvo',g?.target||0)+(g?'':moneyField('saved','Já guardado',0))+field('deadline','Prazo','date',L.iso(g?L.fromSwift(g.deadline):today()),'required')+field('notes','Observações','text',g?.notes||''),f=>{const target=cents(f.get('target'));if(!target||!f.get('title').trim())throw Error('Informe um objetivo e valor.');return set('goal',L.content('goal',{title:f.get('title').trim(),target,saved:g?(L.value(rows.goal,'goal')?.saved??g.saved):cents(f.get('saved')),deadline:L.swift(L.parseDate(f.get('deadline'))),notes:f.get('notes')}));});}else if(a==='rename')modal('Renomear caixinha',field('name','Novo nome','text',id,'required maxlength="64"'),async f=>{await persist(L.renameBox(rows,id,f.get('name'),device));render();sync()});else if(a==='deposit'||a==='withdraw')moveBoxMoney(id,a==='withdraw');else if(a==='deleteBox'){
   if(!confirm('Excluir a caixinha “'+id+'” e todo o seu histórico?'))return;
   await persist(L.deleteBox(rows,id,device));render();sync();
 }else if(a==='delete'){if(!confirm('Excluir este registro?'))return;const e=L.value(rows[id],'expense');await set(id,e?.monthlyRates?.length?L.content('expense',{...e,endsBefore:Math.min(e.endsBefore||Infinity,current())}):L.content('deleted'));}else if(a==='sync')sync();else if(a==='pair')editPair();
