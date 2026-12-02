@@ -11,12 +11,24 @@ import { decodeBackup, encodeBackup, maxBackupBytes, mergeBackup, minimumBackupP
 const $=id=>document.getElementById(id), esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Date(), current=()=>L.month(today()), mname=m=>L.date(m).toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
 const themeKey = 'jphinance-theme';
+const themeOptions = [
+  ['light', 'Branco e verde', '#006b3c', '#ffffff'],
+  ['dark', 'Escuro e verde', '#a1efc7', '#101112'],
+  ['terracotta-light', 'Terracota claro', '#b85c38', '#faf6f0'],
+  ['terracotta-dark', 'Terracota escuro', '#e08a55', '#171412'],
+  ['amethyst-light', 'Ametista claro', '#6843a6', '#f8f6fc'],
+  ['amethyst-dark', 'Ametista escuro', '#b99af2', '#17131f'],
+  ['sand-olive', 'Areia e oliva', '#667744', '#f3efdf'],
+  ['coffee-copper', 'Café e cobre', '#bc7955', '#1e1917'],
+  ['petrol-ice', 'Azul petróleo e gelo', '#17646c', '#eef5f4']
+];
+const themeNames = new Set(themeOptions.map(([id]) => id));
 let theme = 'light';
-try { theme = localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light'; } catch {}
+try { const saved = localStorage.getItem(themeKey); if (themeNames.has(saved)) theme = saved; } catch {}
 function setTheme(value) {
-  theme = value === 'dark' ? 'dark' : 'light';
+  theme = themeNames.has(value) ? value : 'light';
   document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]').content = theme === 'dark' ? '#101112' : '#ffffff';
+  document.querySelector('meta[name="theme-color"]').content = themeOptions.find(([id]) => id === theme)[3];
   try { localStorage.setItem(themeKey, theme); } catch {}
 }
 setTheme(theme);
@@ -150,7 +162,7 @@ if(active==='savings'){
   }).join('');
   html=`<h1>Caixinhas</h1>${card('Total guardado',big(L.sum(savings))+button('Nova caixinha','deposit','','primary'),'hero')}${boxes||'<p>Crie sua primeira caixinha.</p>'}`;
 }
-if(active==='settings')html=`<h1>Ajustes</h1>${card('Aparência', '<p>Escolha a paleta do aplicativo.</p><div class="actions theme-actions">' + button('Branco e verde', 'theme', 'light', theme === 'light' ? 'primary' : '') + button('Escuro e verde', 'theme', 'dark', theme === 'dark' ? 'primary' : '') + '</div>')}${accountCard()}${backupCard()}${cloud ? '' : card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
+if(active==='settings')html=`<h1>Ajustes</h1>${card('Aparência', '<p>Escolha a paleta do aplicativo.</p><div class="theme-actions" role="group" aria-label="Temas">' + themeOptions.map(([id, label]) => `<button type="button" data-action="theme" data-arg="${id}" aria-pressed="${theme === id}"><span>${esc(label)}</span></button>`).join('') + '</div>')}${accountCard()}${backupCard()}${cloud ? '' : card('Sincronização',`<p>${pair?'Conectado a '+esc(pair.origin):'Cole o mesmo link privado usado no Mac.'}</p><div class="actions sync-actions">${button(pair?'Alterar link de sincronização':'Conectar link','pair','','primary')}${pair?button('Sincronizar agora','sync'):''}</div><p>Os dados compartilhados são criptografados antes do envio. O navegador precisa ter acesso ao servidor de sincronização.</p>`)}${card('Instalar no iPhone','<p>Abra no Safari, toque em Compartilhar → Adicionar à Tela de Início. Abra pelo novo ícone.</p><p>Seus registros são salvos neste aparelho.</p>')}`;
 const group = groupOf(active);
 if (sections[group]) {
   const label = pages.find(([id]) => id === group)[1];
