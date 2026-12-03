@@ -1,38 +1,67 @@
 # Jphinance PWA
 
-Versão web independente do Jphinance para iPhone, em português. Sem dependências de build.
+Aplicativo de finanças pessoais com instalação como PWA, operação offline, backup e sincronização entre dispositivos.
 
-## Executar localmente
+## Estrutura do repositório
+
+| Pasta | Responsabilidade |
+| --- | --- |
+| `frontend/` | React, TypeScript, Vite, componentes, regras financeiras do cliente, persistência local e criptografia, service worker e recursos da instalação. |
+| `backend/` | API HTTP Fastify em TypeScript, autenticação das requisições, validação, acesso ao Supabase e testes. |
+| `backend/supabase/` | Migrações PostgreSQL, políticas de acesso, testes SQL e modelos de e-mail. |
+| `scripts/` | Utilitários de publicação. |
+| `.github/workflows/` | Verificações e publicação do frontend no GitHub Pages. |
+
+## Desenvolvimento
+
+Requer Node.js 22 e npm. Na raiz, instale as dependências de ambos os projetos:
 
 ```sh
-python3 -m http.server 8080
+npm run install:all
+npm run dev
 ```
 
-Abra http://localhost:8080. Para instalar no iPhone, publique estes arquivos estáticos em um endereço HTTPS (por exemplo, GitHub Pages). Abra o endereço no Safari e use Compartilhar → Adicionar à Tela de Início. O primeiro acesso deve estar online para instalar o cache. Em atualizações, altere a versão do cache em `sw.js`.
+O Vite mostra o endereço local do frontend. Ele permite trabalhar com dados locais sem uma configuração Supabase.
 
-## Backup dos dados
+Para testar com uma conta, copie `frontend/.env.example` para `frontend/.env.local` e preencha a URL e a chave publicável do projeto de teste. A variável `VITE_JPHINANCE_API_URL` é opcional; use-a para conectar a API Fastify.
 
-Nos Ajustes, use **Exportar backup**, crie uma senha e toque em **Baixar backup** para salvar o JSON no app Arquivos. Para restaurar, use **Importar backup**, escolha o arquivo, digite a senha e confira a prévia. Arquivos exportados pelo Mac também funcionam aqui.
+Para executar a API, configure o ambiente conforme [backend/README.md](backend/README.md) e abra outro terminal:
 
-A importação preserva os registros atuais em caso de conflito por padrão. É possível escolher a versão do arquivo na prévia. Guarde a senha com segurança para poder abrir o backup.
+```sh
+npm run dev:backend
+```
 
-## Sincronização
+Para validar e compilar ambos os projetos:
 
-Em Ajustes, cole o mesmo link privado do Mac (`https://domínio/parear#chave`). A aplicação usa o protocolo existente: HKDF-SHA256, AES-GCM, revisões e mesclagem por relógio/dispositivo. O serviço `/sync` precisa permitir requisições CORS do endereço HTTPS do PWA se estiver hospedado em outro domínio. Não foi possível confirmar a disponibilidade do serviço usando o pacote 1.0, que não inclui `JphinanceSyncHost`.
+```sh
+npm test
+npm run build
+```
 
-Os registros e a chave ficam no armazenamento local do navegador; a chave não deve ser incluída no repositório nem compartilhada. Limpar os dados do site pode remover registros que ainda não foram sincronizados. O servidor recebe um token derivado e os registros cifrados. A sincronização é acionada quando o aplicativo abre, volta ao primeiro plano, recupera a conexão ou salva uma alteração.
+## Contas e sincronização
 
-## Arquivos
+Mac e PWA compartilham a base existente do Supabase. O Supabase Auth autentica contas e o PostgreSQL aplica as regras de acesso, revisões, idempotência e conflitos de sincronização. As regras financeiras e a criptografia do cofre permanecem nos clientes.
 
-- `src/ui/`: interface responsiva e operações apresentadas ao usuário.
-- `src/domain/ledger.js`: formato do Mac, regras financeiras, recorrências e mesclagem.
-- `src/services/`: persistência local e protocolo criptografado.
-- `manifest.json`, `sw.js`, `assets/`: instalação na tela inicial e cache offline.
-- `tests/`: testes automatizados (`npm test`).
-- `.github/workflows/pages.yml`: publicação automática no GitHub Pages.
+A API Fastify expõe o contrato de sincronização em `/v1/vault`, `/v1/push` e `/v1/pull`. Ela valida a requisição e encaminha as operações ao Supabase com o token do usuário. Login, confirmação de e-mail, recuperação, MFA e a RPC da chave de conta continuam no Supabase. O aplicativo Mac pode continuar utilizando as funções SQL existentes.
 
-Não há dados financeiros pessoais nem chave privada incluídos neste projeto.
+Os clientes podem sincronizar diretamente pelo Supabase durante a migração. Configure a URL da API Fastify no build para usar a API própria. Preserve o domínio do frontend para que o armazenamento local e a sessão do navegador continuem acessíveis.
 
-## Banco compartilhado
+## Publicação
 
-As migrações do Supabase e o contrato de sincronização para o Mac e o PWA estão em [supabase/](supabase/README.md).
+O GitHub Actions verifica e compila frontend e backend e publica apenas `frontend/dist/` no GitHub Pages. O frontend hospedado na origem antiga continua disponível para uso local e exportação de backup.
+
+Para a publicação com contas no domínio Cloudflare Pages existente, configure as variáveis `JPHINANCE_SUPABASE_URL` e `JPHINANCE_SUPABASE_PUBLISHABLE_KEY` e, após implantar o Fastify, `JPHINANCE_API_URL`. Execute:
+
+```sh
+node scripts/build-pwa.mjs ./dist/pilot
+```
+
+O resultado é a pasta estática pronta para o Cloudflare Pages. A API Fastify é um processo Node.js separado, que deve ser hospedado em um ambiente com suporte a esse runtime. Configure CORS para a origem do frontend publicado. Veja [backend/README.md](backend/README.md) e [backend/supabase/README.md](backend/supabase/README.md).
+
+## Backup e instalação
+
+Nos Ajustes, exporte ou importe backups cifrados com senha. A importação oferece uma prévia e preserva os dados atuais em caso de conflito por padrão. O formato é compatível com o Mac.
+
+Para instalar no iPhone, abra a versão HTTPS no Safari e use Compartilhar → Adicionar à Tela de Início.
+
+Mantenha credenciais privadas, arquivos de ambiente, chaves de recuperação e dados financeiros fora do repositório.
