@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Controller, themeOptions } from './controller.js';
-import { Screen, Nav } from './ui/screens.js';
+import { Screen, Nav, DesktopNav } from './ui/screens.js';
 import { bindMoneyFields } from './ui/money-input.js';
+import { isDesktopLayout, subscribeDesktopLayout } from './ui/layout.js';
 import './ui/style.css';
 
 const model = new Controller();
@@ -37,26 +38,35 @@ function Editor({ controller }: {controller: Controller}) {
   </dialog>;
 }
 
-function App() {
-  useSyncExternalStore(model.subscribe, model.getSnapshot);
-  useEffect(() => model.start(), []);
-  return <>
-    <div id="page-content">
-      <header>
+function Brand({ className }: {className?: string}) {
+  return <header className={className}>
         <span className="brand-mark" aria-hidden="true">
           <img src={import.meta.env.BASE_URL + 'assets/JPCoin.png?v=jp-squirrel-white-1'} alt=""/>
         </span>
         <div><strong>Jphinance</strong><small id="status">{model.statusText}</small></div>
-      </header>
+  </header>;
+}
+
+function App() {
+  useSyncExternalStore(model.subscribe, model.getSnapshot);
+  const wide = useSyncExternalStore(subscribeDesktopLayout, isDesktopLayout);
+  useEffect(() => model.start(), []);
+  return <>
+    {wide && <aside className="desktop-sidebar">
+      <Brand className="sidebar-brand" />
+      <DesktopNav active={model.active} onAction={model.act}/>
+    </aside>}
+    <div id="page-content">
+      {!wide && <Brand />}
       <main id="screen">
-        <Screen active={model.active} rows={model.rows} selected={model.selected}
+        <Screen active={model.active} wide={wide} rows={model.rows} selected={model.selected}
           day={model.day} theme={model.theme} themeOptions={themeOptions}
           pair={model.pair} cloudEnabled={Boolean(model.cloudAPI)} cloudLoading={model.cloudLoading}
           cloudStoreReady={Boolean(model.cloudStore)} cloud={model.cloud}
           cloudMessage={model.cloudMessage} backupMessage={model.backupMessage} onAction={model.act}/>
       </main>
     </div>
-    <Nav active={model.active} onAction={model.act}/>
+    {!wide && <Nav active={model.active} onAction={model.act}/>}
     <Editor controller={model}/>
   </>;
 }
