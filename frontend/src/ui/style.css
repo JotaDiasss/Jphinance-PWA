@@ -215,3 +215,193 @@ nav button .icon{transition:color .3s ease;transform:none!important}
     mask: url("/assets/JPCoin.png?v=jp-squirrel-white-1") center / contain no-repeat;
   }
 }
+
+/* Wide layouts share the app's theme surfaces, with six permanent sidebar destinations. */
+@media (min-width: 980px) {
+  :root {
+    --desktop-sidebar-width: calc(224px + env(safe-area-inset-left));
+    --desktop-content-gap: clamp(22px, 2.7vw, 44px);
+  }
+  .desktop-sidebar {
+    position: fixed;
+    z-index: 3;
+    inset: 0 auto 0 0;
+    width: var(--desktop-sidebar-width);
+    display: flex;
+    flex-direction: column;
+    padding: max(24px, env(safe-area-inset-top)) 14px
+      max(22px, env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: linear-gradient(150deg, var(--surface, #262927), var(--surface-alt, #191b1a));
+    border-right: 1px solid var(--line);
+    box-shadow: 8px 0 30px #0000000d;
+  }
+  .desktop-sidebar .sidebar-brand {
+    width: 100%;
+    max-width: none;
+    margin: 0 0 30px;
+    padding: 4px 6px;
+    gap: 12px;
+  }
+  .sidebar-brand > div {
+    min-width: 0;
+  }
+  .sidebar-brand strong {
+    font-size: 18px;
+    letter-spacing: -.5px;
+  }
+  .sidebar-brand small {
+    overflow-wrap: anywhere;
+  }
+  :root .desktop-sidebar .desktop-nav {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  .desktop-sidebar .desktop-nav button {
+    justify-content: flex-start;
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    width: 100%;
+    max-width: none;
+    min-height: 48px;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid transparent;
+    border-radius: 13px;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-align: left;
+  }
+  .desktop-sidebar .desktop-nav button .icon {
+    width: 21px;
+    height: 21px;
+  }
+  .desktop-sidebar .desktop-nav button span {
+    white-space: normal;
+  }
+  :root .desktop-sidebar .desktop-nav button.active {
+    background: var(--selected, #26352a);
+    color: var(--mint);
+    border-color: var(--line);
+    box-shadow: inset 0 1px 0 #ffffff14;
+    font-weight: 650;
+  }
+  .desktop-sidebar .nav-indicator {
+    display: none;
+  }
+
+  #page-content {
+    margin-left: var(--desktop-sidebar-width);
+    min-height: 100dvh;
+    min-width: 0;
+    overflow-x: clip;
+  }
+  #screen {
+    max-width: 1500px;
+    min-height: 100dvh;
+    padding: max(26px, env(safe-area-inset-top))
+      calc(var(--desktop-content-gap) + env(safe-area-inset-right))
+      max(32px, env(safe-area-inset-bottom))
+      var(--desktop-content-gap);
+  }
+  .screen-heading {
+    display: grid;
+    gap: 5px;
+    margin: 0 0 24px;
+  }
+  .screen-period {
+    margin: 0;
+    color: var(--mint);
+    font-size: 12px;
+    font-weight: 650;
+    letter-spacing: .075em;
+    text-transform: uppercase;
+  }
+  .screen-heading h1 {
+    margin: 0;
+    font-size: clamp(29px, 2.7vw, 36px);
+    letter-spacing: -.035em;
+  }
+  .screen-heading small {
+    margin: 0;
+    font-size: 14px;
+  }
+  .section-picker {
+    display: none;
+  }
+
+  #screen .card,
+  .section-content .card {
+    min-width: 0;
+    margin: 0;
+    padding: clamp(19px, 2vw, 27px);
+  }
+  .section-content[data-page] {
+    display: grid;
+    gap: 18px;
+    align-items: start;
+    min-width: 0;
+  }
+  .dashboard-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: stretch;
+  }
+  .dashboard-grid > .recent-expenses {
+    grid-column: 1 / -1;
+  }
+  .section-content[data-page="agenda"],
+  .section-content[data-page="goal"],
+  .section-content[data-page="savings"] {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  }
+  .section-content[data-page="settings"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .section-content[data-page="savings"] > .hero,
+  .section-content[data-page="savings"] > .card:nth-child(2):last-child,
+  .section-content[data-page="savings"] > p {
+    grid-column: 1 / -1;
+  }
+  .section-content[data-page="settings"] .settings-last-row {
+    display: contents;
+  }
+  .section-content .hero .actions,
+  .section-content[data-page="agenda"] .actions {
+    align-items: stretch;
+  }
+  .calendar {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+  .calendar button {
+    min-height: 43px;
+  }
+  .expense-entry {
+    height: 8.5rem;
+  }
+  .section-content .theme-options button {
+    min-height: 48px;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    :root .desktop-sidebar .desktop-nav button:hover {
+      background: var(--selected, #26352a);
+      border-color: var(--line);
+      color: var(--mint);
+    }
+  }
+}

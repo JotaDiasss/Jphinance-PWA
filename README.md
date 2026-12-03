@@ -2,6 +2,8 @@
 
 Aplicativo de finanças pessoais com instalação como PWA, operação offline, backup e sincronização entre dispositivos.
 
+A navegação acompanha a largura disponível: a partir de 980 px, o aplicativo exibe a barra lateral com seis abas independentes. Abaixo desse limite, usa a barra inferior com Agenda/Fixos e Caixinhas/Metas agrupados. A aba ativa é preservada durante o redimensionamento e a rotação da tela.
+
 ## Estrutura do repositório
 
 | Pasta | Responsabilidade |

@@ -10,7 +10,8 @@ import { loadState, saveLedger, savePair } from './services/storage.js';
 import * as C from './services/crypto.js';
 import { decodeBackup, encodeBackup, maxBackupBytes, mergeBackup, minimumBackupPasswordLength, planBackup } from './services/backup.js';
 import { Field, MoneyField, SelectField, formText } from './ui/forms.js';
-import { groupOf, pages, type Page, type ThemeOption } from './ui/screens.js';
+import { desktopPages, groupOf, pages, type Page, type ThemeOption } from './ui/screens.js';
+import { isDesktopLayout } from './ui/layout.js';
 import { AccountController } from './account-controller.js';
 
 const today = () => new Date();
@@ -262,9 +263,10 @@ export class Controller {
   private async changePage(id: Page) {
     if (this.pageMotion) { this.queuedPage = id; return; }
     if (this.active === id) return;
+    const wide = isDesktopLayout();
     const group = groupOf(id), previous = groupOf(this.active);
     if (group === 'agenda' || group === 'savings') this.lastSection[group] = id;
-    if (group === previous) {
+    if (!wide && group === previous) {
       this.active = id;
       flushSync(this.render);
       const picker = document.querySelector<HTMLElement>('.section-picker');
@@ -280,9 +282,12 @@ export class Controller {
       }
       return;
     }
-    const direction = pages.findIndex(([key]) => key === group) >
-      pages.findIndex(([key]) => key === previous) ? 1 : -1;
-    const screen = document.getElementById(window.scrollY > 0 ? 'page-content' : 'screen');
+    const order: ReadonlyArray<readonly [Page, string]> = wide ? desktopPages : pages;
+    const destination = wide ? id : group;
+    const origin = wide ? this.active : previous;
+    const direction = order.findIndex(([key]) => key === destination) >
+      order.findIndex(([key]) => key === origin) ? 1 : -1;
+    const screen = document.getElementById(!wide && window.scrollY > 0 ? 'page-content' : 'screen');
     if (!screen || reducedMotion()) {
       this.active = id;
       flushSync(this.render);
@@ -299,13 +304,15 @@ export class Controller {
     outgoing.removeAttribute('id');
     outgoing.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
     outgoing.className = 'page-outgoing';
-    Object.assign(outgoing.style, {position: 'absolute', top: rect.top + 'px', left: rect.left + 'px', width: rect.width + 'px', margin: '0'});
+    const boundary = wide ? document.getElementById('page-content')?.getBoundingClientRect().left ?? 0 : 0;
+    if (wide) layer.style.left = boundary + 'px';
+    Object.assign(outgoing.style, {position: 'absolute', top: rect.top + 'px', left: rect.left - boundary + 'px', width: rect.width + 'px', margin: '0'});
     layer.append(outgoing);
     document.body.append(layer);
     this.active = id;
     flushSync(this.render);
     window.scrollTo({top: 0, behavior: 'instant'});
-    const distance = document.documentElement.clientWidth;
+    const distance = document.documentElement.clientWidth - boundary;
     const timing: KeyframeAnimationOptions = {duration: 200, easing: 'linear', fill: 'both'};
     screen.classList.add('page-moving');
     const incoming = screen.animate([{transform: 'translate3d(' + direction * distance + 'px,0,0)'}, {transform: 'translate3d(0,0,0)'}], timing);

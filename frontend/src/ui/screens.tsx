@@ -12,6 +12,10 @@ type Group = 'home' | 'agenda' | 'savings' | 'settings';
 export const pages: ReadonlyArray<readonly [Group, string]> = [
   ['home', 'Resumo'], ['agenda', 'Gastos'], ['savings', 'Reservas'], ['settings', 'Ajustes']
 ];
+export const desktopPages: ReadonlyArray<readonly [Page, string]> = [
+  ['home', 'Resumo'], ['agenda', 'Agenda'], ['monthly', 'Fixos'],
+  ['goal', 'Metas'], ['savings', 'Caixinhas'], ['settings', 'Ajustes']
+];
 export const sections: Partial<Record<Group, ReadonlyArray<readonly [Page, string]>>> = {
   agenda: [['agenda', 'Agenda'], ['monthly', 'Fixos']],
   savings: [['savings', 'Caixinhas'], ['goal', 'Metas']]
@@ -125,6 +129,21 @@ export function Nav({ active, onAction }: { active: Page; onAction: Action }) {
   );
 }
 
+export function DesktopNav({ active, onAction }: { active: Page; onAction: Action }) {
+  return (
+    <nav id="nav" className="desktop-nav" aria-label="Navegação">
+      {desktopPages.map(([id, label]) => (
+        <button key={id} type="button" className={active === id ? 'active' : ''}
+          data-action="page" data-arg={id} aria-current={active === id ? 'page' : undefined}
+          onClick={() => onAction('page', id)}>
+          <Icon name={id} />
+          <span>{label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
 function SectionPicker({ active, group, onAction }: { active: Page; group: Group; onAction: Action }) {
   const tabs = sections[group];
   if (!tabs) return null;
@@ -187,7 +206,7 @@ function Home({ expenses, budget, spent, savings, onAction }: FinancialProps) {
           <Button label="Orçamento" action="budget" onAction={onAction} />
         </div>
       </Card>
-      <div className="grid">
+      <div className="grid dashboard-grid">
         <Card title="Por categoria">
           {totals.size ? [...totals].map(([category, cents]) => (
             <Fragment key={category}>
@@ -200,7 +219,7 @@ function Home({ expenses, budget, spent, savings, onAction }: FinancialProps) {
           <Amount cents={L.sum(savings)} />
           <Button label="Abrir caixinhas" action="page" arg="savings" onAction={onAction} />
         </Card>
-        <Card title="Últimos gastos">
+        <Card title="Últimos gastos" className="recent-expenses">
           {recent.length ? recent.map(expense => (
             <ExpenseRow key={expense.id} expense={expense} onAction={onAction} />
           )) : <p>Seus lançamentos aparecem aqui.</p>}
@@ -438,7 +457,7 @@ function Settings(props: ScreenProps) {
   const { cloud, pair, onAction } = props;
   return (
     <>
-      <h1>Ajustes</h1>
+      {!props.wide && <h1>Ajustes</h1>}
       <AccountCard {...props} />
       <BackupCard {...props} />
       {!cloud && (
@@ -472,6 +491,7 @@ interface AccountView {
 
 export interface ScreenProps {
   active: Page;
+  wide?: boolean;
   rows: Ledger;
   selected: number;
   day: number | null;
@@ -496,6 +516,24 @@ export function Screen(props: ScreenProps) {
     savings: L.deposits(rows), onAction
   };
   const group = groupOf(active);
+  if (props.wide) {
+    return (
+      <>
+        <div className="screen-heading">
+          {active === 'home' && <p className="screen-period">{new Date().toLocaleDateString('pt-BR', {month: 'long', year: 'numeric'})}</p>}
+          <h1>{desktopPages.find(([id]) => id === active)?.[1]}</h1>
+        </div>
+        <div className="section-content" data-page={active}>
+          {active === 'home' && <Home {...financial} />}
+          {active === 'agenda' && <Agenda {...props} />}
+          {active === 'monthly' && <Monthly {...financial} rows={rows} />}
+          {active === 'goal' && <GoalScreen goal={L.value(rows.goal, 'goal')} {...financial} />}
+          {active === 'savings' && <Savings {...financial} />}
+          {active === 'settings' && <Settings {...props} />}
+        </div>
+      </>
+    );
+  }
   if (active === 'home') return <Home {...financial} />;
   if (active === 'settings') return <Settings {...props} />;
   return (
