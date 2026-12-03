@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: jphinance-api
+    runtime: node
+    plan: free
+    branch: main
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build && npm test
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: JPHINANCE_SUPABASE_URL
+        sync: false
+      - key: JPHINANCE_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: JPHINANCE_ALLOWED_ORIGINS
+        sync: false
